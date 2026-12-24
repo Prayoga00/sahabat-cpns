@@ -3,14 +3,30 @@ import {
   gradeExamAnswers,
   IDEAL_SEC_PER_QUESTION,
 } from "@api/_lib/scoring";
+import { hasPersistentApi, tryApiFetch } from "@/app/lib/api-client";
 import { sanitizeQuestions } from "@/app/lib/exam-helpers";
 import {
   ALL_DRILLING_QUESTIONS,
   SEED_REGULATIONS,
   SEED_TOPICS,
 } from "@/data/seed-data";
+import type {
+  ActiveDrillingSession,
+  DrillingCategoryMeta,
+  DrillingCurriculumMetaResponse,
+  DrillingHistoryItem,
+  DrillingResult,
+} from "@/types/drilling";
 
 const DRILLING_QUESTION_BANK: QuestionRecord[] = ALL_DRILLING_QUESTIONS;
+
+let remoteDrillingMetaCache: DrillingCurriculumMetaResponse | null = null;
+const remoteDrillingResultCache = new Map<string, DrillingResult>();
+
+export function resetDrillingClientCacheForTests(): void {
+  remoteDrillingMetaCache = null;
+  remoteDrillingResultCache.clear();
+}
 import type {
   AnswerReviewItem,
   SanitizedQuestion,
@@ -36,15 +52,12 @@ export const DRILLING_PER_QUESTION_SECS = [40, 50, 60] as const;
 export type DrillingTimingMode = "TOTAL" | "PER_QUESTION";
 export type DrillingSessionStatus = "IN_PROGRESS" | "SUBMITTED" | "ABANDONED";
 
-export interface DrillingCategoryMeta {
-  category: TestCategory;
-  title: string;
-  subtitle: string;
-  scoringRule: string;
-  passingGradeMin: number | null;
-  questionCount: number;
-  topics: LearningTopicRecord[];
-}
+export type {
+  ActiveDrillingSession,
+  DrillingCategoryMeta,
+  DrillingHistoryItem,
+  DrillingResult,
+};
 
 export interface DrillingCategoryAllocation {
   category: TestCategory;
@@ -60,46 +73,6 @@ export interface DrillingConfig {
   durationMinutes: DrillingDurationMinutes;
   perQuestionSeconds: number;
   shuffle: boolean;
-}
-
-export interface ActiveDrillingSession {
-  sessionId: string;
-  title: string;
-  categories: TestCategory[];
-  selectedTopicSlugs: string[];
-  timingMode: DrillingTimingMode;
-  durationMinutes: number;
-  perQuestionSeconds: number;
-  startedAt: string;
-  serverEndTime: string;
-  serverNow: string;
-  currentIndex: number;
-  questions: SanitizedQuestion[];
-  savedAnswers: DraftAnswer[];
-}
-
-export interface DrillingResult {
-  sessionId: string;
-  title: string;
-  status: "SUBMITTED" | "ABANDONED";
-  categories: TestCategory[];
-  selectedTopicSlugs: string[];
-  timingMode: DrillingTimingMode;
-  durationMinutes: number;
-  perQuestionSeconds: number;
-  startedAt: string;
-  submittedAt: string;
-  totalQuestions: number;
-  answeredCount: number;
-  obtainedScore: number;
-  maxScore: number;
-  accuracyPercent: number;
-  maxPointCount: number;
-  totalTimeSpentSec: number;
-  avgSecPerQuestion: number;
-  idealSecPerQuestion: number;
-  topicBreakdown: TopicBreakdownItem[];
-  answers: AnswerReviewItem[];
 }
 
 interface StoredDrillingSession {
@@ -186,6 +159,9 @@ function shuffleItems<T>(items: T[]): T[] {
 
 /** Ringkasan bank soal & submateri resmi SKD 2026 per kategori. */
 export function getDrillingCurriculumMeta(): DrillingCategoryMeta[] {
+  if (remoteDrillingMetaCache?.categories?.length) {
+    return remoteDrillingMetaCache.categories;
+  }
   const umumReg = SEED_REGULATIONS.find((r) => r.track === "UMUM");
   const categories: TestCategory[] = ["TWK", "TIU", "TKP"];
   return categories.map((cat) => {
@@ -215,12 +191,21 @@ export function getDrillingCurriculumMeta(): DrillingCategoryMeta[] {
 /** Menghitung jumlah soal tersedia untuk sekumpulan sub-topik yang dicentang. */
 export function getAvailableQuestionCount(selectedTopicSlugs: string[]): number {
   if (selectedTopicSlugs.length === 0) return 0;
+  if (remoteDrillingMetaCache?.topicCounts) {
+    return selectedTopicSlugs.reduce(
+      (sum, slug) => sum + (remoteDrillingMetaCache?.topicCounts[slug] ?? 0),
+      0
+    );
+  }
   const slugSet = new Set(selectedTopicSlugs);
   return DRILLING_QUESTION_BANK.filter((q) => slugSet.has(q.topicSlug)).length;
 }
 
 /** Mengembalikan peta jumlah soal Drilling per `topicSlug`. */
 export function getTopicQuestionCountMap(): Record<string, number> {
+  if (remoteDrillingMetaCache?.topicCounts) {
+    return remoteDrillingMetaCache.topicCounts;
+  }
   const counts: Record<string, number> = {};
   for (const q of DRILLING_QUESTION_BANK) {
     counts[q.topicSlug] = (counts[q.topicSlug] ?? 0) + 1;
@@ -684,24 +669,6 @@ export function submitDrillingSession(
   return toDrillingResult(session)!;
 }
 
-export interface DrillingHistoryItem {
-  sessionId: string;
-  title: string;
-  status: DrillingSessionStatus;
-  categories: TestCategory[];
-  timingMode: DrillingTimingMode;
-  durationMinutes: number;
-  perQuestionSeconds: number;
-  totalQuestions: number;
-  answeredCount: number;
-  obtainedScore: number;
-  maxScore: number;
-  accuracyPercent: number;
-  avgSecPerQuestion: number;
-  startedAt: string;
-  submittedAt: string | null;
-}
-
 /** Mengambil daftar riwayat sesi drilling dari penyimpanan lokal. */
 export function listDrillingHistory(): DrillingHistoryItem[] {
   const db = loadDrillingDb();
@@ -716,6 +683,7 @@ export function listDrillingHistory(): DrillingHistoryItem[] {
       title: s.title,
       status: s.status,
       categories: s.categories,
+      selectedTopicSlugs: s.selectedTopicSlugs,
       timingMode: s.timingMode,
       durationMinutes: s.durationMinutes,
       perQuestionSeconds: s.perQuestionSeconds,
@@ -732,8 +700,165 @@ export function listDrillingHistory(): DrillingHistoryItem[] {
 
 /** Memuat kembali detail hasil & pembahasan sesi drilling yang telah dikumpulkan. */
 export function getDrillingResult(sessionId: string): DrillingResult | null {
+  const cached = remoteDrillingResultCache.get(sessionId);
+  if (cached) return cached;
   const db = loadDrillingDb();
   const session = db.sessions.find((s) => s.sessionId === sessionId);
   if (!session) return null;
   return toDrillingResult(session);
+}
+
+/**
+ * Adapter Async Supabase (untuk Vercel Serverless & Supabase Postgres).
+ * Tetap jatuh kembali mulus ke penyimpanan lokal bila offline / GitHub Pages.
+ */
+export async function fetchDrillingCurriculumMeta(): Promise<DrillingCurriculumMetaResponse> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<DrillingCurriculumMetaResponse>(
+      "/api/drilling?action=meta"
+    );
+    if (remote?.categories?.length) {
+      remoteDrillingMetaCache = remote;
+      return remote;
+    }
+  }
+  const categories = getDrillingCurriculumMeta();
+  const topicCounts = getTopicQuestionCountMap();
+  return {
+    categories,
+    topicCounts,
+    totalQuestions: categories.reduce((sum, c) => sum + c.questionCount, 0),
+  };
+}
+
+export async function fetchActiveDrillingSession(): Promise<ActiveDrillingSession | null> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<{ session: ActiveDrillingSession | null }>(
+      "/api/drilling?action=active"
+    );
+    if (remote && remote.session !== undefined) {
+      return remote.session ?? getActiveDrillingSession();
+    }
+  }
+  return getActiveDrillingSession();
+}
+
+export async function startDrillingSessionAsync(
+  config: DrillingConfig
+): Promise<ActiveDrillingSession> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<ActiveDrillingSession>("/api/drilling", {
+      method: "POST",
+      body: JSON.stringify({ action: "start", ...config }),
+    });
+    if (remote?.sessionId) {
+      return remote;
+    }
+  }
+  return startDrillingSession(config);
+}
+
+export async function syncDrillingDraftAsync(params: {
+  sessionId: string;
+  questionId: string;
+  questionNumber: number;
+  option: OptionKey | null;
+  isDoubtful: boolean;
+  timeSpentSec: number;
+  currentIndex?: number;
+}): Promise<void> {
+  syncDrillingDraft(params);
+  if (await hasPersistentApi()) {
+    await tryApiFetch("/api/drilling", {
+      method: "POST",
+      body: JSON.stringify({ action: "sync", ...params }),
+    });
+  }
+}
+
+export async function updateDrillingIndexAsync(
+  sessionId: string,
+  currentIndex: number
+): Promise<void> {
+  updateDrillingIndex(sessionId, currentIndex);
+  if (await hasPersistentApi()) {
+    await tryApiFetch("/api/drilling", {
+      method: "POST",
+      body: JSON.stringify({ action: "index", sessionId, currentIndex }),
+    });
+  }
+}
+
+export async function abandonDrillingSessionAsync(
+  sessionId: string
+): Promise<void> {
+  abandonDrillingSession(sessionId);
+  if (await hasPersistentApi()) {
+    await tryApiFetch("/api/drilling", {
+      method: "POST",
+      body: JSON.stringify({ action: "abandon", sessionId }),
+    });
+  }
+}
+
+export async function submitDrillingSessionAsync(
+  sessionId: string,
+  finalAnswers?: Array<{
+    questionId: string;
+    questionNumber: number;
+    option: OptionKey | null;
+    isDoubtful: boolean;
+    timeSpentSec: number;
+  }>
+): Promise<DrillingResult> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<DrillingResult>("/api/drilling", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "submit",
+        sessionId,
+        answers: finalAnswers ?? [],
+      }),
+    });
+    if (remote?.sessionId) {
+      remoteDrillingResultCache.set(remote.sessionId, remote);
+      return remote;
+    }
+  }
+  return submitDrillingSession(sessionId, finalAnswers);
+}
+
+export async function fetchDrillingHistory(): Promise<DrillingHistoryItem[]> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<{ items: DrillingHistoryItem[] }>(
+      "/api/drilling?action=history"
+    );
+    if (remote?.items) {
+      const local = listDrillingHistory();
+      const remoteIds = new Set(remote.items.map((i) => i.sessionId));
+      const extras = local.filter((l) => !remoteIds.has(l.sessionId));
+      return [...remote.items, ...extras].sort(
+        (a, b) =>
+          new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+      );
+    }
+  }
+  return listDrillingHistory();
+}
+
+export async function fetchDrillingResult(
+  sessionId: string
+): Promise<DrillingResult | null> {
+  const local = getDrillingResult(sessionId);
+  if (local) return local;
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<DrillingResult>(
+      `/api/drilling?action=result&sessionId=${encodeURIComponent(sessionId)}`
+    );
+    if (remote?.sessionId) {
+      remoteDrillingResultCache.set(remote.sessionId, remote);
+      return remote;
+    }
+  }
+  return null;
 }

@@ -35,7 +35,7 @@ import { QuestionPaletteGrid } from "@/app/components/QuestionPaletteGrid";
 import { QuestionStimulus } from "@/app/components/QuestionStimulus";
 import { SEED_MATERIALS } from "@/data/seed-data";
 import {
-  abandonDrillingSession,
+  abandonDrillingSessionAsync,
   type ActiveDrillingSession,
   DRILLING_DURATIONS,
   DRILLING_PER_QUESTION_SECS,
@@ -46,16 +46,20 @@ import {
   type DrillingResult,
   type DrillingTimingMode,
   estimateCategoryDistribution,
+  fetchActiveDrillingSession,
+  fetchDrillingCurriculumMeta,
+  fetchDrillingHistory,
+  fetchDrillingResult,
   getActiveDrillingSession,
   getAvailableQuestionCount,
   getDrillingCurriculumMeta,
   getDrillingResult,
   getTopicQuestionCountMap,
   listDrillingHistory,
-  startDrillingSession,
-  submitDrillingSession,
-  syncDrillingDraft,
-  updateDrillingIndex,
+  startDrillingSessionAsync,
+  submitDrillingSessionAsync,
+  syncDrillingDraftAsync,
+  updateDrillingIndexAsync,
 } from "@/app/lib/drilling-client";
 import { formatClock, OPTION_KEYS } from "@/app/lib/exam-helpers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -147,6 +151,9 @@ export function DrillingPage() {
   const navigate = useNavigate();
 
   const [subView, setSubView] = useState<"setup" | "history">("setup");
+  const [curriculumMeta, setCurriculumMeta] = useState<DrillingCategoryMeta[]>(
+    () => getDrillingCurriculumMeta()
+  );
   const [activeSession, setActiveSession] =
     useState<ActiveDrillingSession | null>(null);
   const [historyItems, setHistoryItems] = useState<DrillingHistoryItem[]>(() =>
@@ -154,34 +161,78 @@ export function DrillingPage() {
   );
   const [pendingResume, setPendingResume] =
     useState<ActiveDrillingSession | null>(() => getActiveDrillingSession());
+  const [loadedResult, setLoadedResult] = useState<DrillingResult | null>(() =>
+    sessionId ? getDrillingResult(sessionId) : null
+  );
+  const [resultLoading, setResultLoading] = useState<boolean>(
+    () => Boolean(sessionId && !getDrillingResult(sessionId))
+  );
 
-  const refreshHistory = useCallback(() => {
-    setHistoryItems(listDrillingHistory());
-    setPendingResume(getActiveDrillingSession());
+  const refreshHistory = useCallback(async () => {
+    const [items, active] = await Promise.all([
+      fetchDrillingHistory(),
+      fetchActiveDrillingSession(),
+    ]);
+    setHistoryItems(items);
+    setPendingResume(active);
   }, []);
 
-  // Muat hasil jika rute /drilling/:sessionId dibuka langsung
-  const loadedResult = useMemo(() => {
-    if (!sessionId) return null;
-    return getDrillingResult(sessionId);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchDrillingCurriculumMeta().then((meta) => {
+      if (!cancelled && meta.categories.length > 0) {
+        setCurriculumMeta(meta.categories);
+      }
+    });
+    void refreshHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshHistory]);
+
+  // Muat hasil jika rute /drilling/:sessionId dibuka langsung (termasuk lintas perangkat dari Supabase)
+  useEffect(() => {
+    if (!sessionId) {
+      setLoadedResult(null);
+      setResultLoading(false);
+      return;
+    }
+    const localImmediate = getDrillingResult(sessionId);
+    if (localImmediate) {
+      setLoadedResult(localImmediate);
+      setResultLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setResultLoading(true);
+    void fetchDrillingResult(sessionId).then((res) => {
+      if (!cancelled) {
+        setLoadedResult(res);
+        setResultLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [sessionId]);
 
   const handleStartSession = (session: ActiveDrillingSession) => {
     setActiveSession(session);
     setPendingResume(session);
-    refreshHistory();
+    void refreshHistory();
   };
 
   const handleCompleteSession = (result: DrillingResult) => {
     setActiveSession(null);
-    refreshHistory();
+    setLoadedResult(result);
+    void refreshHistory();
     navigate(`/drilling/${result.sessionId}`);
   };
 
-  const handleAbandonActive = (targetId: string) => {
-    abandonDrillingSession(targetId);
+  const handleAbandonActive = async (targetId: string) => {
+    await abandonDrillingSessionAsync(targetId);
     setActiveSession(null);
-    refreshHistory();
+    await refreshHistory();
     toast("Sesi drilling dihentikan");
   };
 
@@ -192,31 +243,49 @@ export function DrillingPage() {
         onComplete={handleCompleteSession}
         onExitToLobby={() => {
           setActiveSession(null);
-          refreshHistory();
+          void refreshHistory();
         }}
       />
     );
   }
 
   if (sessionId) {
+    if (resultLoading) {
+      return (
+        <Card className="rounded-2xl p-8 text-center shadow-sm">
+          <CardContent className="flex flex-col items-center gap-3 py-8">
+            <Clock className="size-8 animate-pulse text-primary" />
+            <p className="text-sm font-semibold text-foreground">
+              Memuat hasil &amp; pembahasan sesi drilling dari server...
+            </p>
+          </CardContent>
+        </Card>
+      );
+    }
     return (
       <DrillingResultView
         result={loadedResult}
-        onRestartSameConfig={(res) => {
-          const next = startDrillingSession({
-            selectedTopicSlugs: res.selectedTopicSlugs,
-            questionCount: res.totalQuestions,
-            timingMode: res.timingMode,
-            durationMinutes: (DRILLING_DURATIONS.includes(
-              res.durationMinutes as DrillingDurationMinutes
-            )
-              ? res.durationMinutes
-              : 20) as DrillingDurationMinutes,
-            perQuestionSeconds: res.perQuestionSeconds,
-            shuffle: true,
-          });
-          navigate("/drilling");
-          handleStartSession(next);
+        onRestartSameConfig={async (res) => {
+          try {
+            const next = await startDrillingSessionAsync({
+              selectedTopicSlugs: res.selectedTopicSlugs,
+              questionCount: res.totalQuestions,
+              timingMode: res.timingMode,
+              durationMinutes: (DRILLING_DURATIONS.includes(
+                res.durationMinutes as DrillingDurationMinutes
+              )
+                ? res.durationMinutes
+                : 20) as DrillingDurationMinutes,
+              perQuestionSeconds: res.perQuestionSeconds,
+              shuffle: true,
+            });
+            navigate("/drilling");
+            handleStartSession(next);
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : "Gagal memulai ulang sesi drilling"
+            );
+          }
         }}
         onBackToSetup={() => {
           setSubView("setup");
@@ -238,7 +307,7 @@ export function DrillingPage() {
 
   return (
     <DrillingConfigurator
-      curriculumMeta={getDrillingCurriculumMeta()}
+      curriculumMeta={curriculumMeta}
       historyCount={historyItems.length}
       pendingResume={pendingResume}
       onResumePending={() => {
@@ -246,7 +315,7 @@ export function DrillingPage() {
       }}
       onAbandonPending={handleAbandonActive}
       onOpenHistory={() => {
-        refreshHistory();
+        void refreshHistory();
         setSubView("history");
       }}
       onStart={handleStartSession}
@@ -287,7 +356,10 @@ function DrillingConfigurator({
     () => curriculumMeta.flatMap((c) => c.topics.map((t) => t.slug)),
     [curriculumMeta]
   );
-  const topicCounts = useMemo(() => getTopicQuestionCountMap(), []);
+  const topicCounts = useMemo(
+    () => getTopicQuestionCountMap(),
+    [curriculumMeta]
+  );
 
   // Default awal memilih fokus kategori TWK atau semua TWK agar langsung siap mulai
   const [selectedSlugs, setSelectedSlugs] = useState<string[]>(
@@ -299,11 +371,12 @@ function DrillingConfigurator({
     useState<DrillingDurationMinutes>(20);
   const [perQuestionSeconds, setPerQuestionSeconds] = useState<number>(50);
   const [shuffle, setShuffle] = useState<boolean>(true);
+  const [launching, setLaunching] = useState<boolean>(false);
 
   const selectedSet = useMemo(() => new Set(selectedSlugs), [selectedSlugs]);
   const availableCount = useMemo(
     () => getAvailableQuestionCount(selectedSlugs),
-    [selectedSlugs]
+    [selectedSlugs, curriculumMeta]
   );
 
   const effectiveQuestionCount = useMemo(() => {
@@ -317,7 +390,7 @@ function DrillingConfigurator({
         selectedSlugs,
         Math.max(effectiveQuestionCount, 0)
       ),
-    [selectedSlugs, effectiveQuestionCount]
+    [selectedSlugs, effectiveQuestionCount, curriculumMeta]
   );
 
   const quickPresetValue = useMemo(() => {
@@ -392,20 +465,31 @@ function DrillingConfigurator({
     durationMinutes,
   ]);
 
-  const handleLaunch = () => {
-    if (availableCount === 0) {
-      toast.error("Pilih minimal 1 kategori atau submateri di Langkah 1.");
+  const handleLaunch = async () => {
+    if (availableCount === 0 || launching) {
+      if (availableCount === 0) {
+        toast.error("Pilih minimal 1 kategori atau submateri di Langkah 1.");
+      }
       return;
     }
-    const session = startDrillingSession({
-      selectedTopicSlugs: selectedSlugs,
-      questionCount: Math.max(1, effectiveQuestionCount),
-      timingMode,
-      durationMinutes,
-      perQuestionSeconds,
-      shuffle,
-    });
-    onStart(session);
+    setLaunching(true);
+    try {
+      const session = await startDrillingSessionAsync({
+        selectedTopicSlugs: selectedSlugs,
+        questionCount: Math.max(1, effectiveQuestionCount),
+        timingMode,
+        durationMinutes,
+        perQuestionSeconds,
+        shuffle,
+      });
+      onStart(session);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal menyiapkan sesi drilling"
+      );
+    } finally {
+      setLaunching(false);
+    }
   };
 
   return (
@@ -1092,12 +1176,12 @@ function DrillingConfigurator({
           <Button
             type="button"
             size="lg"
-            disabled={availableCount === 0}
+            disabled={availableCount === 0 || launching}
             className="min-h-12 shrink-0 rounded-xl px-6 font-bold shadow-xs"
             onClick={handleLaunch}
           >
             <Timer data-icon="inline-start" />
-            Mulai Latihan Drilling
+            {launching ? "Menyiapkan Soal…" : "Mulai Latihan Drilling"}
             <ArrowRight data-icon="inline-end" />
           </Button>
         </CardContent>
@@ -1308,7 +1392,7 @@ function ActiveDrillingRunner({
   const currentQuestion = initialSession.questions[currentIndex]!;
   const isCurrentLocked = Boolean(lockedIds[currentQuestion.id]);
 
-  const triggerSubmit = useCallback(() => {
+  const triggerSubmit = useCallback(async () => {
     if (autoSubmittedRef.current) return;
     autoSubmittedRef.current = true;
     setConfirmSubmitOpen(false);
@@ -1324,14 +1408,21 @@ function ActiveDrillingRunner({
       };
     });
 
-    const result = submitDrillingSession(
-      initialSession.sessionId,
-      fallbackAnswers
-    );
-    toast.success("Sesi drilling selesai!", {
-      description: `Skor ${result.obtainedScore} / ${result.maxScore} (${result.accuracyPercent}%)`,
-    });
-    onComplete(result);
+    try {
+      const result = await submitDrillingSessionAsync(
+        initialSession.sessionId,
+        fallbackAnswers
+      );
+      toast.success("Sesi drilling selesai!", {
+        description: `Skor ${result.obtainedScore} / ${result.maxScore} (${result.accuracyPercent}%)`,
+      });
+      onComplete(result);
+    } catch (err) {
+      autoSubmittedRef.current = false;
+      toast.error(
+        err instanceof Error ? err.message : "Gagal mengumpulkan jawaban drilling"
+      );
+    }
   }, [initialSession, onComplete]);
 
   // Reset per-question timer saat pindah nomor di mode PER_QUESTION
@@ -1339,7 +1430,7 @@ function ActiveDrillingRunner({
     if (isPerQuestion) {
       setQuestionLeftSec(initialSession.perQuestionSeconds);
     }
-    updateDrillingIndex(initialSession.sessionId, currentIndex);
+    void updateDrillingIndexAsync(initialSession.sessionId, currentIndex);
   }, [
     currentIndex,
     isPerQuestion,
@@ -1432,7 +1523,7 @@ function ActiveDrillingRunner({
       };
 
       setDraftsByQId((prev) => ({ ...prev, [questionId]: next }));
-      syncDrillingDraft({
+      void syncDrillingDraftAsync({
         sessionId: initialSession.sessionId,
         questionId,
         questionNumber,

@@ -475,9 +475,10 @@ function saveLocalDb(db: LocalDbState) {
   }
 }
 
-async function tryApiFetch<T>(
+export async function tryApiFetch<T>(
   input: string,
-  init?: RequestInit
+  init?: RequestInit,
+  timeoutMs = 9000
 ): Promise<T | null> {
   if (
     typeof window !== "undefined" &&
@@ -487,7 +488,7 @@ async function tryApiFetch<T>(
   }
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 1400);
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(input, {
       ...init,
       signal: controller.signal,
@@ -511,8 +512,9 @@ async function tryApiFetch<T>(
 }
 
 let persistentApiPromise: Promise<boolean> | null = null;
+let cachedRemotePackages: ExamPackageRecord[] | null = null;
 
-async function hasPersistentApi(): Promise<boolean> {
+export async function hasPersistentApi(): Promise<boolean> {
   if (
     typeof window !== "undefined" &&
     window.location?.hostname?.endsWith(".github.io")
@@ -521,8 +523,15 @@ async function hasPersistentApi(): Promise<boolean> {
   }
   if (!persistentApiPromise) {
     persistentApiPromise = (async () => {
-      const health = await tryApiFetch<{ databaseMode?: string }>("/api/health");
-      return health?.databaseMode === "postgres";
+      const health = await tryApiFetch<{ databaseMode?: string }>(
+        "/api/health",
+        undefined,
+        3000
+      );
+      return (
+        health?.databaseMode === "postgres" ||
+        health?.databaseMode === "supabase"
+      );
     })();
   }
   return persistentApiPromise;
@@ -530,6 +539,7 @@ async function hasPersistentApi(): Promise<boolean> {
 
 export function resetApiClientCacheForTests(): void {
   persistentApiPromise = null;
+  cachedRemotePackages = null;
 }
 
 export async function fetchRegulations(): Promise<RegulationsResponse> {
@@ -544,6 +554,24 @@ export async function fetchRegulations(): Promise<RegulationsResponse> {
 export async function fetchProfile(): Promise<
   UserProfileRecord & { activeTrackLabel: string }
 > {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<{
+      user: UserProfileRecord;
+      appliedRegulation: { label: string };
+    }>("/api/profile/track");
+    if (remote?.user) {
+      const db = loadLocalDb();
+      db.user = remote.user;
+      saveLocalDb(db);
+      return {
+        ...remote.user,
+        activeTrackLabel:
+          remote.appliedRegulation?.label ??
+          getDefaultTrackLabel(remote.user.selectedTrack),
+      };
+    }
+  }
+
   const db = loadLocalDb();
   return {
     ...db.user,
@@ -637,18 +665,47 @@ export function getMiniQuizQuestionsByTopic(
 }
 
 export async function fetchPackages(): Promise<ExamPackageRecord[]> {
+  if (cachedRemotePackages) return cachedRemotePackages;
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<{ packages: ExamPackageRecord[] }>(
+      "/api/packages"
+    );
+    if (remote?.packages?.length) {
+      cachedRemotePackages = remote.packages;
+      return remote.packages;
+    }
+  }
   return SEED_PACKAGES;
 }
 
 export async function listAttempts(): Promise<LocalAttemptSummary[]> {
+  const remoteAttempts = (await hasPersistentApi())
+    ? await tryApiFetch<{ attempts: ExamAttemptRecord[] }>(
+        "/api/packages?resource=attempts"
+      )
+    : null;
+  const packages = cachedRemotePackages ?? SEED_PACKAGES;
   const db = loadLocalDb();
-  return [...db.attempts]
+
+  const sourceAttempts: ExamAttemptRecord[] = remoteAttempts?.attempts
+    ? (() => {
+        const remoteIds = new Set(remoteAttempts.attempts.map((a) => a.id));
+        const localExtras = db.attempts.filter(
+          (a) => !remoteIds.has(a.id) && a.status !== "IN_PROGRESS"
+        );
+        return [...remoteAttempts.attempts, ...localExtras];
+      })()
+    : [...db.attempts];
+
+  return sourceAttempts
     .sort(
       (a, b) =>
         new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
     )
     .map((attempt) => {
-      const pkg = SEED_PACKAGES.find((p) => p.id === attempt.packageId);
+      const pkg =
+        packages.find((p) => p.id === attempt.packageId) ??
+        SEED_PACKAGES.find((p) => p.id === attempt.packageId);
       return {
         id: attempt.id,
         packageId: attempt.packageId,
@@ -1178,6 +1235,23 @@ export async function fetchFormations(
 }
 
 export async function fetchPinnedFormations(): Promise<PinFormationResponse> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<PinFormationResponse>("/api/formations/pin");
+    if (remote?.pinned) {
+      const db = loadLocalDb();
+      db.pinnedFormations = remote.pinned.map((p) => ({
+        id: `pin-${p.formation.id}`,
+        userId: db.user.id,
+        formationId: p.formation.id,
+        isPrimary: p.isPrimary,
+        slotOrder: p.slotOrder,
+        createdAt: new Date().toISOString(),
+      }));
+      saveLocalDb(db);
+      return remote;
+    }
+  }
+
   const db = loadLocalDb();
   const byId = new Map(SEED_FORMATIONS.map((f) => [f.id, f]));
   const pinned = db.pinnedFormations

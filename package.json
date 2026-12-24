@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "dev:api": "tsx watch api/_dev-server.ts",
+    "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

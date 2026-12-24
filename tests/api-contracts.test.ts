@@ -5,21 +5,35 @@ import { LocalSeedRepository, resetRepositoryForTests } from '../api/_lib/reposi
 import {
   DomainApiError,
   getAnalyticsService,
+  getDrillingMetaService,
+  getDrillingResultService,
   getFormationsService,
   getMaterialsService,
+  getPackagesService,
+  getPinnedFormationsService,
+  getProfileService,
   getRegulationsService,
+  listAttemptsService,
+  listDrillingHistoryService,
   pinFormationService,
+  startDrillingService,
   startExamService,
+  submitDrillingService,
   submitExamService,
   syncAnswerService,
+  syncDrillingService,
   unpinFormationService,
   updateProfileTrackService,
 } from '../api/_lib/services.js';
+import { SupabaseEdgeRepository } from '../api/_lib/supabase-edge-repo.js';
+import drillingHandler from '../api/drilling/index.js';
 import examStartHandler from '../api/exam/start.js';
 import examSubmitHandler from '../api/exam/submit.js';
 import formationsHandler from '../api/formations/index.js';
+import packagesHandler from '../api/packages/index.js';
 import {
   fetchAnalytics,
+  hasPersistentApi,
   listAttempts,
   resetApiClientCacheForTests,
   startExam,
@@ -31,8 +45,10 @@ import {
   DEFAULT_MANDIRI_PACKAGE_ID,
   DEMO_USER_ID,
   SEED_FORMATIONS,
+  SEED_MATERIALS,
   SEED_PACKAGES,
   SEED_QUESTIONS,
+  SEED_TOPICS,
 } from '../src/data/seed-data.js';
 
 describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
@@ -667,5 +683,208 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
     expect(status).toBe(200);
     expect((payload as { totalScore: number; answeredCount: number }).totalScore).toBeGreaterThanOrEqual(5);
     expect((payload as { answeredCount: number }).answeredCount).toBe(1);
+  });
+
+  it('Integritas Bank Soal 3052: seluruh topicId pertanyaan dan materi cocok kanonik dengan SEED_TOPICS', () => {
+    expect(ALL_SEED_QUESTIONS).toHaveLength(3052);
+    const slugToId = new Map(SEED_TOPICS.map((t) => [t.slug, t.id]));
+
+    for (const q of ALL_SEED_QUESTIONS) {
+      expect(slugToId.get(q.topicSlug)).toBe(q.topicId);
+    }
+    for (const m of SEED_MATERIALS) {
+      expect(slugToId.get(m.topicSlug)).toBe(m.topicId);
+    }
+  });
+
+  it('API /api/packages, /api/drilling, /api/profile/track, dan pemulihan draft DB lintas container bekerja end-to-end', async () => {
+    const profile = await getProfileService(DEMO_USER_ID);
+    expect(profile.user.id).toBe(DEMO_USER_ID);
+
+    const pins = await getPinnedFormationsService(DEMO_USER_ID);
+    expect(pins.pinned.length).toBeGreaterThanOrEqual(1);
+
+    const pkgs = await getPackagesService();
+    expect(pkgs.packages).toHaveLength(22);
+
+    // Simulasikan sync-answer tersimpan ke DB lalu cache Redis/memory di-reset (cold Lambda)
+    const started = await startExamService({ packageId: DEFAULT_MANDIRI_PACKAGE_ID });
+    const q1 = started.questions[0]!;
+    await syncAnswerService({
+      attemptId: started.attemptId,
+      questionId: q1.id,
+      questionNumber: 1,
+      option: 'C',
+      isDoubtful: false,
+      timeSpentSec: 19,
+    });
+
+    // Kosongkan cache in-memory tanpa menyentuh repository.draftAnswers
+    resetExamCacheForTests(new InMemoryExamCache());
+    const resumed = await startExamService({ packageId: DEFAULT_MANDIRI_PACKAGE_ID });
+    expect(resumed.resumed).toBe(true);
+    expect(resumed.savedAnswers[0]?.option).toBe('C');
+
+    await submitExamService({ attemptId: started.attemptId });
+    const attemptsRes = await listAttemptsService(DEMO_USER_ID);
+    expect(attemptsRes.attempts.some((a) => a.id === started.attemptId && a.status === 'SUBMITTED')).toBe(
+      true
+    );
+
+    // Drilling API full flow via services & HTTP handler
+    const meta = await getDrillingMetaService();
+    expect(meta.totalQuestions).toBe(3052);
+
+    const drillActive = await startDrillingService({
+      selectedTopicSlugs: ['twk-nasionalisme', 'twk-integritas'],
+      questionCount: 20,
+      timingMode: 'TOTAL',
+      durationMinutes: 20,
+      perQuestionSeconds: 50,
+      shuffle: false,
+    });
+    expect(drillActive.questions).toHaveLength(20);
+    expect('explanationMarkdown' in drillActive.questions[0]!).toBe(false);
+
+    await syncDrillingService({
+      sessionId: drillActive.sessionId,
+      questionId: drillActive.questions[0]!.id,
+      questionNumber: 1,
+      option: 'A',
+      isDoubtful: false,
+      timeSpentSec: 12,
+      currentIndex: 0,
+    });
+
+    const drillRes = await submitDrillingService({ sessionId: drillActive.sessionId });
+    expect(drillRes.totalQuestions).toBe(20);
+    expect(drillRes.answeredCount).toBe(1);
+
+    const hist = await listDrillingHistoryService(DEMO_USER_ID);
+    expect(hist.items[0]?.sessionId).toBe(drillActive.sessionId);
+
+    const fetched = await getDrillingResultService(drillActive.sessionId);
+    expect(fetched.obtainedScore).toBe(drillRes.obtainedScore);
+
+    // Verifikasi handler HTTP /api/packages & /api/drilling
+    const callMock = async (
+      fn: (rq: VercelRequest, rs: VercelResponse) => Promise<void> | void,
+      method: string,
+      query: Record<string, string>,
+      body?: unknown
+    ) => {
+      let status = 200;
+      let payload: unknown;
+      const res = {
+        setHeader() {
+          return this;
+        },
+        status(code: number) {
+          status = code;
+          return this;
+        },
+        json(b: unknown) {
+          payload = b;
+          return this;
+        },
+        end() {
+          return this;
+        },
+      } as unknown as VercelResponse;
+      await fn({ method, query, body } as unknown as VercelRequest, res);
+      return { status, payload };
+    };
+
+    const pkgHttp = await callMock(packagesHandler, 'GET', {});
+    expect(pkgHttp.status).toBe(200);
+    expect((pkgHttp.payload as { packages: unknown[] }).packages).toHaveLength(22);
+
+    const drillHttp = await callMock(drillingHandler, 'GET', { action: 'meta' });
+    expect(drillHttp.status).toBe(200);
+    expect((drillHttp.payload as { totalQuestions: number }).totalQuestions).toBe(3052);
+  });
+
+  it('SupabaseEdgeRepository memanggil Edge Function dengan Bearer token dan hasPersistentApi menerima mode supabase', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevWindow = (globalThis as { window?: unknown }).window;
+
+    try {
+      (globalThis as unknown as { window?: unknown }).window = {
+        location: { hostname: 'sahabat-cpns.vercel.app' },
+        setTimeout: globalThis.setTimeout,
+        clearTimeout: globalThis.clearTimeout,
+      };
+      resetApiClientCacheForTests();
+
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/health') {
+          return new Response(
+            JSON.stringify({ status: 'ok', databaseMode: 'supabase', cacheBackend: 'memory' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }) as unknown as typeof fetch;
+
+      expect(await hasPersistentApi()).toBe(true);
+
+      const repoFetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { action: string };
+        expect(String(url)).toBe(
+          'https://fbbtgnelwzfrlqkgrfnx.supabase.co/functions/v1/sahabat-cpns-api'
+        );
+        expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+          'Bearer test-anon-jwt'
+        );
+        if (parsed.action === 'getRegulations') {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'reg-1',
+                  fiscal_year: 2026,
+                  track: 'UMUM',
+                  label: 'Jalur Umum',
+                  description: 'Reguler',
+                  duration_minutes: 100,
+                  total_questions: 110,
+                  pg_twk: 65,
+                  pg_tiu: 80,
+                  pg_tkp: 166,
+                  pg_total_min: null,
+                  is_active: true,
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+
+      globalThis.fetch = repoFetch as unknown as typeof fetch;
+      const edgeRepo = new SupabaseEdgeRepository(
+        'https://fbbtgnelwzfrlqkgrfnx.supabase.co',
+        'test-anon-jwt'
+      );
+      const regs = await edgeRepo.getRegulations(2026);
+      expect(regs).toHaveLength(1);
+      expect(regs[0]?.pgTwk).toBe(65);
+    } finally {
+      resetApiClientCacheForTests();
+      globalThis.fetch = prevFetch;
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
   });
 });

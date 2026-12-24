@@ -127,8 +127,8 @@ BEGIN
   ) THEN
     CREATE POLICY users_self_access ON users
       FOR ALL
-      USING (id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
-      WITH CHECK (id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
+      USING (id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid)
+      WITH CHECK (id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid);
   END IF;
 
   IF NOT EXISTS (
@@ -136,8 +136,8 @@ BEGIN
   ) THEN
     CREATE POLICY exam_attempts_owner ON exam_attempts
       FOR ALL
-      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
-      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
+      USING (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid)
+      WITH CHECK (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid);
   END IF;
 
   IF NOT EXISTS (
@@ -149,7 +149,7 @@ BEGIN
         EXISTS (
           SELECT 1 FROM exam_attempts ea
           WHERE ea.id = attempt_answers.attempt_id
-            AND ea.user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid)
+            AND ea.user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid
         )
       );
   END IF;
@@ -163,7 +163,7 @@ BEGIN
         EXISTS (
           SELECT 1 FROM exam_attempts ea
           WHERE ea.id = exam_draft_answers.attempt_id
-            AND ea.user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid)
+            AND ea.user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid
         )
       );
   END IF;
@@ -173,8 +173,8 @@ BEGIN
   ) THEN
     CREATE POLICY drilling_sessions_owner ON drilling_sessions
       FOR ALL
-      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
-      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
+      USING (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid)
+      WITH CHECK (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid);
   END IF;
 
   IF NOT EXISTS (
@@ -182,8 +182,8 @@ BEGIN
   ) THEN
     CREATE POLICY pinned_formations_owner ON user_pinned_formations
       FOR ALL
-      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
-      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
+      USING (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid)
+      WITH CHECK (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid);
   END IF;
 
   IF NOT EXISTS (
@@ -191,8 +191,8 @@ BEGIN
   ) THEN
     CREATE POLICY bookmarks_owner ON user_material_bookmarks
       FOR ALL
-      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
-      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
+      USING (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid)
+      WITH CHECK (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid);
   END IF;
 
   IF NOT EXISTS (
@@ -200,8 +200,8 @@ BEGIN
   ) THEN
     CREATE POLICY mini_quiz_owner ON mini_quiz_attempts
       FOR ALL
-      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
-      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
+      USING (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid)
+      WITH CHECK (user_id = NULLIF((SELECT current_setting('app.current_user_id', true)), '')::uuid);
   END IF;
 
   -- Pembahasan di questions & kunci jawaban di question_options hanya boleh dibaca

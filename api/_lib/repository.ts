@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { FormationsQueryParams } from '../../src/types/api.js';
 import type {
   ApplicantTrack,
+  DraftAnswer,
   EducationLevel,
   ExamAttemptRecord,
   ExamPackageRecord,
@@ -17,6 +18,13 @@ import type {
   TestCategory,
   UserProfileRecord,
 } from '../../src/types/domain.js';
+import type {
+  DrillingGradedSummary,
+  DrillingHistoryItem,
+  DrillingSessionQuestionRef,
+  DrillingTimingMode,
+  StoredDrillingSession,
+} from '../../src/types/drilling.js';
 import {
   ALL_SEED_QUESTIONS,
   SEED_FORMATIONS,
@@ -30,8 +38,16 @@ import {
   type SeedRankingSnapshot,
 } from '../../src/data/seed-data.js';
 
+export interface DrillingPoolQuestionMeta {
+  id: string;
+  topicId: string;
+  category: TestCategory;
+  subTopicTag: string;
+  difficulty: number;
+}
+
 export interface AppRepository {
-  readonly mode: 'postgres' | 'local';
+  readonly mode: 'postgres' | 'supabase' | 'local';
   getRegulations(fiscalYear?: number): Promise<ExamRegulationRecord[]>;
   getRegulationByTrack(
     track: ApplicantTrack,
@@ -51,11 +67,14 @@ export interface AppRepository {
     category?: TestCategory;
     topicSlug?: string;
   }): Promise<LearningMaterialRecord[]>;
+  getPublishedPackages(): Promise<ExamPackageRecord[]>;
   getPackageWithQuestions(packageId: string): Promise<{
     examPackage: ExamPackageRecord;
     questions: Array<{ questionNumber: number; question: QuestionRecord }>;
   } | null>;
+  listQuestionsByIds(ids: string[]): Promise<QuestionRecord[]>;
   findActiveAttempt(userId: string, packageId: string): Promise<ExamAttemptRecord | null>;
+  listAttemptsByUser(userId: string): Promise<ExamAttemptRecord[]>;
   createAttempt(input: {
     userId: string;
     packageId: string;
@@ -66,6 +85,8 @@ export interface AppRepository {
     serverEndTime: string;
   }): Promise<ExamAttemptRecord>;
   getAttemptById(attemptId: string): Promise<ExamAttemptRecord | null>;
+  getDraftAnswers(attemptId: string): Promise<DraftAnswer[]>;
+  upsertDraftAnswer(attemptId: string, draft: DraftAnswer): Promise<void>;
   completeAttempt(input: {
     attemptId: string;
     submittedAt: string;
@@ -103,9 +124,88 @@ export interface AppRepository {
     packageId: string,
     formationIds: string[]
   ): Promise<SeedRankingSnapshot[]>;
+  getTopicQuestionCounts(): Promise<{ countsByTopicId: Record<string, number> }>;
+  listDrillingQuestionPool(topicIds: string[]): Promise<DrillingPoolQuestionMeta[]>;
+  createDrillingSessionRecord(input: {
+    id: string;
+    userId: string;
+    title: string;
+    categories: TestCategory[];
+    selectedTopicSlugs: string[];
+    timingMode: DrillingTimingMode;
+    durationMinutes: number;
+    perQuestionSeconds: number;
+    questionRefs: DrillingSessionQuestionRef[];
+    startedAt: string;
+    serverEndTime: string;
+  }): Promise<StoredDrillingSession>;
+  getActiveDrillingSessionRecord(userId: string): Promise<StoredDrillingSession | null>;
+  getDrillingSessionRecordById(sessionId: string): Promise<StoredDrillingSession | null>;
+  syncDrillingDraftRecord(
+    sessionId: string,
+    draft: DraftAnswer,
+    currentIndex?: number
+  ): Promise<void>;
+  updateDrillingIndexRecord(sessionId: string, currentIndex: number): Promise<void>;
+  abandonDrillingSessionRecord(sessionId: string): Promise<void>;
+  completeDrillingSessionRecord(input: {
+    sessionId: string;
+    submittedAt: string;
+    draftsJson: Record<string, DraftAnswer>;
+    gradedSummary: DrillingGradedSummary;
+  }): Promise<StoredDrillingSession>;
+  listDrillingHistoryRecords(userId: string): Promise<DrillingHistoryItem[]>;
 }
 
-function applyFormationFilterAndSort(
+export function buildUpdatedPinnedList(
+  currentPins: PinnedFormationRecord[],
+  userId: string,
+  formationId: string,
+  isPrimary: boolean,
+  newId: () => string
+): PinnedFormationRecord[] {
+  const existing = currentPins.find((p) => p.formationId === formationId);
+  let nextPins: PinnedFormationRecord[];
+
+  if (existing) {
+    nextPins = currentPins.map((p) => {
+      if (p.formationId === formationId) {
+        return { ...p, isPrimary };
+      }
+      return isPrimary ? { ...p, isPrimary: false } : p;
+    });
+  } else {
+    if (currentPins.length >= 3) {
+      throw new Error('PIN_LIMIT_REACHED');
+    }
+    const effectivePrimary = currentPins.length === 0 ? true : isPrimary;
+    const cleared = effectivePrimary
+      ? currentPins.map((p) => ({ ...p, isPrimary: false }))
+      : currentPins.slice();
+    nextPins = [
+      ...cleared,
+      {
+        id: newId(),
+        userId,
+        formationId,
+        isPrimary: effectivePrimary,
+        slotOrder: (cleared.length + 1) as 1 | 2 | 3,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+  }
+
+  return nextPins
+    .slice()
+    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.slotOrder - b.slotOrder)
+    .map((p, idx) => ({
+      ...p,
+      isPrimary: idx === 0,
+      slotOrder: (idx + 1) as 1 | 2 | 3,
+    }));
+}
+
+export function applyFormationFilterAndSort(
   source: FormationRecord[],
   query: FormationsQueryParams
 ): FormationRecord[] {
@@ -169,6 +269,8 @@ export class LocalSeedRepository implements AppRepository {
   private readonly packagesById = new Map<string, ExamPackageRecord>();
   private readonly attempts = new Map<string, ExamAttemptRecord>();
   private readonly attemptAnswers = new Map<string, GradedAnswerRecord[]>();
+  private readonly draftAnswers = new Map<string, Map<string, DraftAnswer>>();
+  private readonly drillingSessions = new Map<string, StoredDrillingSession>();
   private readonly formations = new Map<string, FormationRecord>();
   private readonly pinnedByUser = new Map<string, PinnedFormationRecord[]>();
 
@@ -244,6 +346,16 @@ export class LocalSeedRepository implements AppRepository {
         return true;
       })
       .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async getPublishedPackages(): Promise<ExamPackageRecord[]> {
+    return Array.from(this.packagesById.values())
+      .filter((p) => p.isPublished)
+      .sort(
+        (a, b) =>
+          (a.partNumber ?? 9999) - (b.partNumber ?? 9999) ||
+          a.code.localeCompare(b.code)
+      );
   }
 
   async getPackageWithQuestions(packageId: string) {
@@ -452,6 +564,184 @@ export class LocalSeedRepository implements AppRepository {
       (s) => s.packageId === packageId && formationIds.includes(s.formationId)
     );
   }
+
+  async listQuestionsByIds(ids: string[]): Promise<QuestionRecord[]> {
+    return ids
+      .map((id) => this.questionsById.get(id))
+      .filter((q): q is QuestionRecord => Boolean(q));
+  }
+
+  async listAttemptsByUser(userId: string): Promise<ExamAttemptRecord[]> {
+    return Array.from(this.attempts.values())
+      .filter((a) => a.userId === userId)
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  }
+
+  async getDraftAnswers(attemptId: string): Promise<DraftAnswer[]> {
+    const bucket = this.draftAnswers.get(attemptId);
+    if (!bucket) return [];
+    return Array.from(bucket.values()).sort(
+      (a, b) => a.questionNumber - b.questionNumber
+    );
+  }
+
+  async upsertDraftAnswer(attemptId: string, draft: DraftAnswer): Promise<void> {
+    let bucket = this.draftAnswers.get(attemptId);
+    if (!bucket) {
+      bucket = new Map();
+      this.draftAnswers.set(attemptId, bucket);
+    }
+    bucket.set(draft.questionId, draft);
+  }
+
+  async getTopicQuestionCounts(): Promise<{ countsByTopicId: Record<string, number> }> {
+    const countsByTopicId: Record<string, number> = {};
+    for (const q of this.questionsById.values()) {
+      countsByTopicId[q.topicId] = (countsByTopicId[q.topicId] ?? 0) + 1;
+    }
+    return { countsByTopicId };
+  }
+
+  async listDrillingQuestionPool(
+    topicIds: string[]
+  ): Promise<DrillingPoolQuestionMeta[]> {
+    const set = new Set(topicIds);
+    const out: DrillingPoolQuestionMeta[] = [];
+    for (const q of this.questionsById.values()) {
+      if (set.has(q.topicId)) {
+        out.push({
+          id: q.id,
+          topicId: q.topicId,
+          category: q.category,
+          subTopicTag: q.subTopicTag,
+          difficulty: q.difficulty,
+        });
+      }
+    }
+    return out;
+  }
+
+  async createDrillingSessionRecord(input: {
+    id: string;
+    userId: string;
+    title: string;
+    categories: TestCategory[];
+    selectedTopicSlugs: string[];
+    timingMode: DrillingTimingMode;
+    durationMinutes: number;
+    perQuestionSeconds: number;
+    questionRefs: DrillingSessionQuestionRef[];
+    startedAt: string;
+    serverEndTime: string;
+  }): Promise<StoredDrillingSession> {
+    const rec: StoredDrillingSession = {
+      id: input.id,
+      userId: input.userId,
+      title: input.title,
+      categories: input.categories,
+      selectedTopicSlugs: input.selectedTopicSlugs,
+      timingMode: input.timingMode,
+      durationMinutes: input.durationMinutes,
+      perQuestionSeconds: input.perQuestionSeconds,
+      status: 'IN_PROGRESS',
+      currentIndex: 0,
+      questionRefs: input.questionRefs,
+      drafts: {},
+      gradedSummary: null,
+      startedAt: input.startedAt,
+      serverEndTime: input.serverEndTime,
+      submittedAt: null,
+    };
+    this.drillingSessions.set(rec.id, rec);
+    return rec;
+  }
+
+  async getActiveDrillingSessionRecord(
+    userId: string
+  ): Promise<StoredDrillingSession | null> {
+    const active = Array.from(this.drillingSessions.values())
+      .filter((s) => s.userId === userId && s.status === 'IN_PROGRESS')
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+    return active[0] ?? null;
+  }
+
+  async getDrillingSessionRecordById(
+    sessionId: string
+  ): Promise<StoredDrillingSession | null> {
+    return this.drillingSessions.get(sessionId) ?? null;
+  }
+
+  async syncDrillingDraftRecord(
+    sessionId: string,
+    draft: DraftAnswer,
+    currentIndex?: number
+  ): Promise<void> {
+    const rec = this.drillingSessions.get(sessionId);
+    if (!rec || rec.status !== 'IN_PROGRESS') return;
+    rec.drafts[draft.questionId] = draft;
+    if (typeof currentIndex === 'number') {
+      rec.currentIndex = currentIndex;
+    }
+  }
+
+  async updateDrillingIndexRecord(
+    sessionId: string,
+    currentIndex: number
+  ): Promise<void> {
+    const rec = this.drillingSessions.get(sessionId);
+    if (!rec || rec.status !== 'IN_PROGRESS') return;
+    rec.currentIndex = currentIndex;
+  }
+
+  async abandonDrillingSessionRecord(sessionId: string): Promise<void> {
+    const rec = this.drillingSessions.get(sessionId);
+    if (!rec || rec.status !== 'IN_PROGRESS') return;
+    rec.status = 'ABANDONED';
+  }
+
+  async completeDrillingSessionRecord(input: {
+    sessionId: string;
+    submittedAt: string;
+    draftsJson: Record<string, DraftAnswer>;
+    gradedSummary: DrillingGradedSummary;
+  }): Promise<StoredDrillingSession> {
+    const rec = this.drillingSessions.get(input.sessionId);
+    if (!rec) throw new Error('NOT_FOUND');
+    if (rec.status !== 'IN_PROGRESS') throw new Error('ATTEMPT_ALREADY_SUBMITTED');
+    rec.status = 'SUBMITTED';
+    rec.drafts = input.draftsJson;
+    rec.gradedSummary = input.gradedSummary;
+    rec.submittedAt = input.submittedAt;
+    return rec;
+  }
+
+  async listDrillingHistoryRecords(userId: string): Promise<DrillingHistoryItem[]> {
+    return Array.from(this.drillingSessions.values())
+      .filter((s) => s.userId === userId && s.status === 'SUBMITTED' && s.gradedSummary)
+      .sort(
+        (a, b) =>
+          Date.parse(b.submittedAt ?? b.startedAt) -
+          Date.parse(a.submittedAt ?? a.startedAt)
+      )
+      .map((s) => ({
+        sessionId: s.id,
+        title: s.title,
+        categories: s.categories,
+        selectedTopicSlugs: s.selectedTopicSlugs,
+        timingMode: s.timingMode,
+        durationMinutes: s.durationMinutes,
+        perQuestionSeconds: s.perQuestionSeconds,
+        status: s.status,
+        startedAt: s.startedAt,
+        submittedAt: s.submittedAt,
+        totalQuestions: s.gradedSummary!.totalQuestions,
+        answeredCount: s.gradedSummary!.answeredCount,
+        obtainedScore: s.gradedSummary!.obtainedScore,
+        maxScore: s.gradedSummary!.maxScore,
+        accuracyPercent: s.gradedSummary!.accuracyPercent,
+        avgSecPerQuestion: s.gradedSummary!.avgSecPerQuestion,
+      }));
+  }
 }
 
 export class PrismaAppRepository implements AppRepository {
@@ -600,6 +890,39 @@ export class PrismaAppRepository implements AppRepository {
     }));
   }
 
+  async getPublishedPackages(): Promise<ExamPackageRecord[]> {
+    const rows = await this.prisma.examPackage.findMany({
+      where: { isPublished: true },
+      orderBy: [{ partNumber: 'asc' }, { code: 'asc' }],
+      include: {
+        questions: {
+          orderBy: { questionNumber: 'asc' },
+          select: { questionNumber: true, questionId: true },
+        },
+      },
+    });
+    return rows.map((pkg) => ({
+      id: pkg.id,
+      code: pkg.code,
+      title: pkg.title,
+      description: pkg.description,
+      mode: pkg.mode,
+      bundleId: (pkg.bundleId as ExamPackageRecord['bundleId']) ?? undefined,
+      partNumber: pkg.partNumber ?? undefined,
+      totalQuestions: pkg.totalQuestions,
+      twkCount: pkg.twkCount,
+      tiuCount: pkg.tiuCount,
+      tkpCount: pkg.tkpCount,
+      scheduledStartAt: pkg.scheduledStartAt?.toISOString() ?? null,
+      scheduledEndAt: pkg.scheduledEndAt?.toISOString() ?? null,
+      isPublished: pkg.isPublished,
+      questionRefs: pkg.questions.map((pq) => ({
+        questionNumber: pq.questionNumber,
+        questionId: pq.questionId,
+      })),
+    }));
+  }
+
   async getPackageWithQuestions(packageId: string) {
     const pkg = await this.prisma.examPackage.findUnique({
       where: { id: packageId },
@@ -622,6 +945,8 @@ export class PrismaAppRepository implements AppRepository {
       title: pkg.title,
       description: pkg.description,
       mode: pkg.mode,
+      bundleId: (pkg.bundleId as ExamPackageRecord['bundleId']) ?? undefined,
+      partNumber: pkg.partNumber ?? undefined,
       totalQuestions: pkg.totalQuestions,
       twkCount: pkg.twkCount,
       tiuCount: pkg.tiuCount,
@@ -741,24 +1066,13 @@ export class PrismaAppRepository implements AppRepository {
         throw new Error('ATTEMPT_ALREADY_SUBMITTED');
       }
 
-      for (const ans of input.gradedAnswers) {
-        await tx.attemptAnswer.upsert({
-          where: {
-            attemptId_questionId: {
-              attemptId: input.attemptId,
-              questionId: ans.questionId,
-            },
-          },
-          update: {
-            questionNumber: ans.questionNumber,
-            selectedOption: ans.selectedOption,
-            isDoubtful: ans.isDoubtful,
-            timeSpentSec: ans.timeSpentSec,
-            awardedScore: ans.awardedScore,
-            isCorrect: ans.isCorrect,
-            lastSyncedAt: new Date(input.submittedAt),
-          },
-          create: {
+      await tx.attemptAnswer.deleteMany({
+        where: { attemptId: input.attemptId },
+      });
+
+      if (input.gradedAnswers.length > 0) {
+        await tx.attemptAnswer.createMany({
+          data: input.gradedAnswers.map((ans) => ({
             attemptId: input.attemptId,
             questionId: ans.questionId,
             questionNumber: ans.questionNumber,
@@ -768,9 +1082,13 @@ export class PrismaAppRepository implements AppRepository {
             awardedScore: ans.awardedScore,
             isCorrect: ans.isCorrect,
             lastSyncedAt: new Date(input.submittedAt),
-          },
+          })),
         });
       }
+
+      await tx.examDraftAnswer.deleteMany({
+        where: { attemptId: input.attemptId },
+      });
 
       const finalAttempt = await tx.examAttempt.findUniqueOrThrow({
         where: { id: input.attemptId },
@@ -988,8 +1306,305 @@ export class PrismaAppRepository implements AppRepository {
       skbCutoffScore: s.skbCutoffScore,
       medianScore: s.medianScore,
       p90Score: s.p90Score,
-      sampleCompetitorScores: [],
+      sampleCompetitorScores:
+        SEED_RANKING_SNAPSHOTS.find((x) => x.formationId === s.formationId)
+          ?.sampleCompetitorScores ?? [],
     }));
+  }
+
+  async listQuestionsByIds(ids: string[]): Promise<QuestionRecord[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.question.findMany({
+      where: { id: { in: ids } },
+      include: { topic: true, options: true },
+    });
+    const byId = new Map<string, QuestionRecord>();
+    for (const q of rows) {
+      byId.set(q.id, {
+        id: q.id,
+        topicId: q.topicId,
+        topicSlug: q.topic.slug,
+        topicName: q.topic.name,
+        category: q.category,
+        subTopicTag: q.subTopicTag,
+        difficulty: q.difficulty as 1 | 2 | 3,
+        questionText: q.questionText,
+        imageUrl: q.imageUrl,
+        explanationMarkdown: q.explanationMarkdown,
+        isMiniQuizOnly: q.isMiniQuizOnly,
+        options: q.options
+          .slice()
+          .sort((a, b) => a.optionKey.localeCompare(b.optionKey))
+          .map((o) => ({
+            optionKey: o.optionKey,
+            optionText: o.optionText,
+            imageUrl: o.imageUrl,
+            isCorrect: o.isCorrect,
+            scoreWeight: o.scoreWeight,
+            rationale: o.rationale,
+          })),
+      });
+    }
+    return ids.map((id) => byId.get(id)).filter((q): q is QuestionRecord => Boolean(q));
+  }
+
+  async listAttemptsByUser(userId: string): Promise<ExamAttemptRecord[]> {
+    const rows = await this.prisma.examAttempt.findMany({
+      where: { userId },
+      orderBy: { startedAt: 'desc' },
+    });
+    return rows.map((r) => this.mapAttempt(r));
+  }
+
+  async getDraftAnswers(attemptId: string): Promise<DraftAnswer[]> {
+    const rows = await this.prisma.examDraftAnswer.findMany({
+      where: { attemptId },
+      orderBy: { questionNumber: 'asc' },
+    });
+    return rows.map((r) => ({
+      questionId: r.questionId,
+      questionNumber: r.questionNumber,
+      option: (r.selectedOption as OptionKey | null) ?? null,
+      isDoubtful: r.isDoubtful,
+      timeSpentSec: r.timeSpentSec,
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async upsertDraftAnswer(attemptId: string, draft: DraftAnswer): Promise<void> {
+    await this.prisma.examDraftAnswer.upsert({
+      where: {
+        attemptId_questionId: { attemptId, questionId: draft.questionId },
+      },
+      update: {
+        questionNumber: draft.questionNumber,
+        selectedOption: draft.option,
+        isDoubtful: draft.isDoubtful,
+        timeSpentSec: draft.timeSpentSec,
+        updatedAt: new Date(draft.updatedAt),
+      },
+      create: {
+        attemptId,
+        questionId: draft.questionId,
+        questionNumber: draft.questionNumber,
+        selectedOption: draft.option,
+        isDoubtful: draft.isDoubtful,
+        timeSpentSec: draft.timeSpentSec,
+        updatedAt: new Date(draft.updatedAt),
+      },
+    });
+  }
+
+  async getTopicQuestionCounts(): Promise<{ countsByTopicId: Record<string, number> }> {
+    const grouped = await this.prisma.question.groupBy({
+      by: ['topicId'],
+      where: { isActive: true },
+      _count: { _all: true },
+    });
+    const countsByTopicId: Record<string, number> = {};
+    for (const g of grouped) {
+      countsByTopicId[g.topicId] = g._count._all;
+    }
+    return { countsByTopicId };
+  }
+
+  async listDrillingQuestionPool(
+    topicIds: string[]
+  ): Promise<DrillingPoolQuestionMeta[]> {
+    if (topicIds.length === 0) return [];
+    const rows = await this.prisma.question.findMany({
+      where: { isActive: true, topicId: { in: topicIds } },
+      select: {
+        id: true,
+        topicId: true,
+        category: true,
+        subTopicTag: true,
+        difficulty: true,
+      },
+      orderBy: { id: 'asc' },
+    });
+    return rows;
+  }
+
+  async createDrillingSessionRecord(input: {
+    id: string;
+    userId: string;
+    title: string;
+    categories: TestCategory[];
+    selectedTopicSlugs: string[];
+    timingMode: DrillingTimingMode;
+    durationMinutes: number;
+    perQuestionSeconds: number;
+    questionRefs: DrillingSessionQuestionRef[];
+    startedAt: string;
+    serverEndTime: string;
+  }): Promise<StoredDrillingSession> {
+    const row = await this.prisma.drillingSession.create({
+      data: {
+        id: input.id,
+        userId: input.userId,
+        title: input.title,
+        categories: input.categories,
+        selectedTopicSlugs: input.selectedTopicSlugs,
+        timingMode: input.timingMode,
+        durationMinutes: input.durationMinutes,
+        perQuestionSeconds: input.perQuestionSeconds,
+        status: 'IN_PROGRESS',
+        currentIndex: 0,
+        questionRefs: JSON.parse(JSON.stringify(input.questionRefs)),
+        draftsJson: {},
+        startedAt: new Date(input.startedAt),
+        serverEndTime: new Date(input.serverEndTime),
+      },
+    });
+    return this.mapPrismaDrilling(row);
+  }
+
+  async getActiveDrillingSessionRecord(
+    userId: string
+  ): Promise<StoredDrillingSession | null> {
+    const row = await this.prisma.drillingSession.findFirst({
+      where: { userId, status: 'IN_PROGRESS' },
+      orderBy: { startedAt: 'desc' },
+    });
+    return row ? this.mapPrismaDrilling(row) : null;
+  }
+
+  async getDrillingSessionRecordById(
+    sessionId: string
+  ): Promise<StoredDrillingSession | null> {
+    const row = await this.prisma.drillingSession.findUnique({
+      where: { id: sessionId },
+    });
+    return row ? this.mapPrismaDrilling(row) : null;
+  }
+
+  async syncDrillingDraftRecord(
+    sessionId: string,
+    draft: DraftAnswer,
+    currentIndex?: number
+  ): Promise<void> {
+    const row = await this.prisma.drillingSession.findUnique({
+      where: { id: sessionId },
+      select: { status: true, draftsJson: true },
+    });
+    if (!row || row.status !== 'IN_PROGRESS') return;
+    const existingDrafts =
+      (row.draftsJson as unknown as Record<string, DraftAnswer>) ?? {};
+    const nextDrafts = { ...existingDrafts, [draft.questionId]: draft };
+    await this.prisma.drillingSession.update({
+      where: { id: sessionId },
+      data: {
+        draftsJson: JSON.parse(JSON.stringify(nextDrafts)),
+        ...(typeof currentIndex === 'number' ? { currentIndex } : {}),
+      },
+    });
+  }
+
+  async updateDrillingIndexRecord(
+    sessionId: string,
+    currentIndex: number
+  ): Promise<void> {
+    await this.prisma.drillingSession.updateMany({
+      where: { id: sessionId, status: 'IN_PROGRESS' },
+      data: { currentIndex },
+    });
+  }
+
+  async abandonDrillingSessionRecord(sessionId: string): Promise<void> {
+    await this.prisma.drillingSession.updateMany({
+      where: { id: sessionId, status: 'IN_PROGRESS' },
+      data: { status: 'ABANDONED' },
+    });
+  }
+
+  async completeDrillingSessionRecord(input: {
+    sessionId: string;
+    submittedAt: string;
+    draftsJson: Record<string, DraftAnswer>;
+    gradedSummary: DrillingGradedSummary;
+  }): Promise<StoredDrillingSession> {
+    const res = await this.prisma.drillingSession.updateMany({
+      where: { id: input.sessionId, status: 'IN_PROGRESS' },
+      data: {
+        status: 'SUBMITTED',
+        draftsJson: JSON.parse(JSON.stringify(input.draftsJson)),
+        gradedSummary: JSON.parse(JSON.stringify(input.gradedSummary)),
+        submittedAt: new Date(input.submittedAt),
+      },
+    });
+    if (res.count === 0) throw new Error('ATTEMPT_ALREADY_SUBMITTED');
+    const updated = await this.prisma.drillingSession.findUniqueOrThrow({
+      where: { id: input.sessionId },
+    });
+    return this.mapPrismaDrilling(updated);
+  }
+
+  async listDrillingHistoryRecords(userId: string): Promise<DrillingHistoryItem[]> {
+    const rows = await this.prisma.drillingSession.findMany({
+      where: { userId, status: 'SUBMITTED' },
+      orderBy: { submittedAt: 'desc' },
+      take: 100,
+    });
+    return rows.map((r) => {
+      const s = r.gradedSummary as unknown as DrillingGradedSummary | null;
+      return {
+        sessionId: r.id,
+        title: r.title,
+        categories: r.categories,
+        selectedTopicSlugs: r.selectedTopicSlugs,
+        timingMode: r.timingMode as DrillingTimingMode,
+        durationMinutes: r.durationMinutes,
+        perQuestionSeconds: r.perQuestionSeconds,
+        status: 'SUBMITTED',
+        startedAt: r.startedAt.toISOString(),
+        submittedAt: r.submittedAt?.toISOString() ?? null,
+        totalQuestions: s?.totalQuestions ?? 0,
+        answeredCount: s?.answeredCount ?? 0,
+        obtainedScore: s?.obtainedScore ?? 0,
+        maxScore: s?.maxScore ?? 0,
+        accuracyPercent: s?.accuracyPercent ?? 0,
+        avgSecPerQuestion: s?.avgSecPerQuestion ?? 0,
+      };
+    });
+  }
+
+  private mapPrismaDrilling(row: {
+    id: string;
+    userId: string;
+    title: string;
+    categories: TestCategory[];
+    selectedTopicSlugs: string[];
+    timingMode: string;
+    durationMinutes: number;
+    perQuestionSeconds: number;
+    status: string;
+    currentIndex: number;
+    questionRefs: unknown;
+    draftsJson: unknown;
+    gradedSummary: unknown;
+    startedAt: Date;
+    serverEndTime: Date;
+    submittedAt: Date | null;
+  }): StoredDrillingSession {
+    return {
+      id: row.id,
+      userId: row.userId,
+      title: row.title,
+      categories: row.categories,
+      selectedTopicSlugs: row.selectedTopicSlugs,
+      timingMode: row.timingMode as DrillingTimingMode,
+      durationMinutes: row.durationMinutes,
+      perQuestionSeconds: row.perQuestionSeconds,
+      status: row.status as StoredDrillingSession['status'],
+      currentIndex: row.currentIndex,
+      questionRefs: (row.questionRefs as DrillingSessionQuestionRef[]) ?? [],
+      drafts: (row.draftsJson as Record<string, DraftAnswer>) ?? {},
+      gradedSummary: (row.gradedSummary as DrillingGradedSummary | null) ?? null,
+      startedAt: row.startedAt.toISOString(),
+      serverEndTime: row.serverEndTime.toISOString(),
+      submittedAt: row.submittedAt?.toISOString() ?? null,
+    };
   }
 
   private mapAttempt(a: {
@@ -1045,17 +1660,28 @@ let prismaGlobal: PrismaClient | undefined;
 export async function getRepository(): Promise<AppRepository> {
   if (singletonRepo) return singletonRepo;
 
-  const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
   const forceLocal = process.env.LOCAL_FALLBACK === 'true';
+  const databaseUrl =
+    process.env.DATABASE_URL?.trim() || process.env.POSTGRES_PRISMA_URL?.trim();
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const supabaseEdgeKey =
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
-  if (!hasDatabaseUrl || forceLocal) {
-    singletonRepo = new LocalSeedRepository();
+  if (!forceLocal && databaseUrl) {
+    const { PrismaClient: PrismaCtor } = await import('@prisma/client');
+    prismaGlobal ??= new PrismaCtor();
+    singletonRepo = new PrismaAppRepository(prismaGlobal);
     return singletonRepo;
   }
 
-  const { PrismaClient: PrismaCtor } = await import('@prisma/client');
-  prismaGlobal ??= new PrismaCtor();
-  singletonRepo = new PrismaAppRepository(prismaGlobal);
+  if (!forceLocal && supabaseUrl && supabaseEdgeKey) {
+    const { SupabaseEdgeRepository } = await import('./supabase-edge-repo.js');
+    singletonRepo = new SupabaseEdgeRepository(supabaseUrl, supabaseEdgeKey);
+    return singletonRepo;
+  }
+
+  singletonRepo = new LocalSeedRepository();
   return singletonRepo;
 }
 

@@ -1,0 +1,702 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
+
+type AnyRecord = Record<string, unknown>;
+
+function getServiceKey(): string {
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacy) return legacy;
+  const secretJson = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (secretJson) {
+    try {
+      const parsed = JSON.parse(secretJson) as Record<string, string>;
+      if (parsed.default) return parsed.default;
+      const first = Object.values(parsed)[0];
+      if (first) return first;
+    } catch {
+      // ignore parse failure
+    }
+  }
+  throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEYS");
+}
+
+function createAdminClient(): SupabaseClient {
+  const url = Deno.env.get("SUPABASE_URL");
+  if (!url) throw new Error("Missing SUPABASE_URL");
+  return createClient(url, getServiceKey(), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
+async function fetchAllPages<T>(
+  runPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const PAGE = 1000;
+  const all: T[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await runPage(from, from + PAGE - 1);
+    if (error) throw error;
+    const rows = data ?? [];
+    all.push(...rows);
+    if (rows.length < PAGE) break;
+    from += PAGE;
+  }
+  return all;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  try {
+    const body = (await req.json()) as { action?: string; payload?: AnyRecord };
+    const action = body.action ?? "";
+    const payload = body.payload ?? {};
+    const supabase = createAdminClient();
+
+    if (action === "health") {
+      const [{ count: questionCount, error: qErr }, { count: packageCount, error: pErr }] =
+        await Promise.all([
+          supabase.from("questions").select("id", { count: "exact", head: true }),
+          supabase.from("exam_packages").select("id", { count: "exact", head: true }),
+        ]);
+      if (qErr) throw qErr;
+      if (pErr) throw pErr;
+      return jsonResponse({
+        ok: true,
+        mode: "supabase",
+        questionCount: questionCount ?? 0,
+        packageCount: packageCount ?? 0,
+      });
+    }
+
+    if (action === "getRegulations") {
+      const fiscalYear = Number(payload.fiscalYear ?? 2026);
+      const { data, error } = await supabase
+        .from("exam_regulations")
+        .select("*")
+        .eq("fiscal_year", fiscalYear)
+        .eq("is_active", true)
+        .order("track", { ascending: true });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "getUserById") {
+      const userId = String(payload.userId ?? "");
+      const { data, error } = await supabase
+        .from("users")
+        .select("*")
+        .eq("id", userId)
+        .maybeSingle();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "updateUserTrack") {
+      const userId = String(payload.userId ?? "");
+      const track = String(payload.track ?? "");
+      const { data, error } = await supabase
+        .from("users")
+        .update({ selected_track: track })
+        .eq("id", userId)
+        .select("*")
+        .single();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "listPublishedPackages") {
+      const [{ data: packages, error: pkgErr }, pkgRefs] = await Promise.all([
+        supabase
+          .from("exam_packages")
+          .select("*")
+          .eq("is_published", true)
+          .order("part_number", { ascending: true, nullsFirst: false })
+          .order("code", { ascending: true }),
+        fetchAllPages((from, to) =>
+          supabase
+            .from("exam_package_questions")
+            .select("package_id, question_id, question_number")
+            .order("package_id", { ascending: true })
+            .order("question_number", { ascending: true })
+            .range(from, to)
+        ),
+      ]);
+      if (pkgErr) throw pkgErr;
+      return jsonResponse({ data: { packages: packages ?? [], packageQuestions: pkgRefs } });
+    }
+
+    if (action === "getPackageById") {
+      const packageId = String(payload.packageId ?? "");
+      const [{ data: pkg, error: pkgErr }, { data: refs, error: refErr }] =
+        await Promise.all([
+          supabase.from("exam_packages").select("*").eq("id", packageId).maybeSingle(),
+          supabase
+            .from("exam_package_questions")
+            .select("package_id, question_id, question_number")
+            .eq("package_id", packageId)
+            .order("question_number", { ascending: true }),
+        ]);
+      if (pkgErr) throw pkgErr;
+      if (refErr) throw refErr;
+      return jsonResponse({ data: { package: pkg, packageQuestions: refs ?? [] } });
+    }
+
+    if (action === "getTopicsAndMaterials") {
+      const [{ data: topics, error: tErr }, { data: materials, error: mErr }] =
+        await Promise.all([
+          supabase
+            .from("learning_topics")
+            .select("*")
+            .order("sort_order", { ascending: true }),
+          supabase
+            .from("learning_materials")
+            .select("*")
+            .eq("is_published", true)
+            .order("sort_order", { ascending: true }),
+        ]);
+      if (tErr) throw tErr;
+      if (mErr) throw mErr;
+      return jsonResponse({ data: { topics: topics ?? [], materials: materials ?? [] } });
+    }
+
+    if (action === "listQuestionsByIds") {
+      const ids = Array.isArray(payload.questionIds)
+        ? (payload.questionIds as string[])
+        : [];
+      if (ids.length === 0) return jsonResponse({ data: [] });
+
+      const { data: topics, error: tErr } = await supabase
+        .from("learning_topics")
+        .select("id, slug, name");
+      if (tErr) throw tErr;
+      const topicMap = new Map(
+        (topics ?? []).map((t) => [t.id as string, t as { id: string; slug: string; name: string }])
+      );
+
+      const questions: AnyRecord[] = [];
+      for (const batch of chunkArray(ids, 150)) {
+        const [{ data: qRows, error: qErr }, { data: optRows, error: oErr }] =
+          await Promise.all([
+            supabase.from("questions").select("*").in("id", batch),
+            supabase
+              .from("question_options")
+              .select("*")
+              .in("question_id", batch)
+              .order("option_key", { ascending: true }),
+          ]);
+        if (qErr) throw qErr;
+        if (oErr) throw oErr;
+
+        const optsByQ = new Map<string, AnyRecord[]>();
+        for (const o of optRows ?? []) {
+          const qId = String(o.question_id);
+          const list = optsByQ.get(qId) ?? [];
+          list.push(o);
+          optsByQ.set(qId, list);
+        }
+
+        for (const q of qRows ?? []) {
+          const topic = topicMap.get(String(q.topic_id));
+          questions.push({
+            ...q,
+            topic_slug: topic?.slug ?? "",
+            topic_name: topic?.name ?? "",
+            options: optsByQ.get(String(q.id)) ?? [],
+          });
+        }
+      }
+
+      return jsonResponse({ data: questions });
+    }
+
+    if (action === "listMiniQuizQuestions") {
+      const topicId = String(payload.topicId ?? "");
+      let { data: qRows, error: qErr } = await supabase
+        .from("questions")
+        .select("*")
+        .eq("topic_id", topicId)
+        .eq("is_active", true)
+        .eq("is_mini_quiz_only", true)
+        .order("difficulty", { ascending: true })
+        .limit(5);
+      if (qErr) throw qErr;
+
+      if (!qRows || qRows.length === 0) {
+        const fallback = await supabase
+          .from("questions")
+          .select("*")
+          .eq("topic_id", topicId)
+          .eq("is_active", true)
+          .order("difficulty", { ascending: true })
+          .limit(5);
+        if (fallback.error) throw fallback.error;
+        qRows = fallback.data ?? [];
+      }
+
+      if (qRows.length === 0) return jsonResponse({ data: [] });
+
+      const qIds = qRows.map((q) => String(q.id));
+      const [{ data: topic }, { data: optRows, error: oErr }] = await Promise.all([
+        supabase.from("learning_topics").select("id, slug, name").eq("id", topicId).maybeSingle(),
+        supabase
+          .from("question_options")
+          .select("*")
+          .in("question_id", qIds)
+          .order("option_key", { ascending: true }),
+      ]);
+      if (oErr) throw oErr;
+
+      const optsByQ = new Map<string, AnyRecord[]>();
+      for (const o of optRows ?? []) {
+        const qId = String(o.question_id);
+        const list = optsByQ.get(qId) ?? [];
+        list.push(o);
+        optsByQ.set(qId, list);
+      }
+
+      return jsonResponse({
+        data: qRows.map((q) => ({
+          ...q,
+          topic_slug: topic?.slug ?? "",
+          topic_name: topic?.name ?? "",
+          options: optsByQ.get(String(q.id)) ?? [],
+        })),
+      });
+    }
+
+    if (action === "listTopicQuestionCounts") {
+      const [{ data: topics, error: tErr }, rows] = await Promise.all([
+        supabase
+          .from("learning_topics")
+          .select("id, slug, name, category, sort_order")
+          .order("sort_order", { ascending: true }),
+        fetchAllPages((from, to) =>
+          supabase
+            .from("questions")
+            .select("topic_id")
+            .eq("is_active", true)
+            .range(from, to)
+        ),
+      ]);
+      if (tErr) throw tErr;
+
+      const countsByTopicId: Record<string, number> = {};
+      for (const row of rows) {
+        const tid = String(row.topic_id);
+        countsByTopicId[tid] = (countsByTopicId[tid] ?? 0) + 1;
+      }
+
+      return jsonResponse({
+        data: {
+          topics: topics ?? [],
+          countsByTopicId,
+        },
+      });
+    }
+
+    if (action === "listDrillingPoolMeta") {
+      const topicIds = Array.isArray(payload.topicIds)
+        ? (payload.topicIds as string[])
+        : [];
+      if (topicIds.length === 0) return jsonResponse({ data: [] });
+
+      const rows = await fetchAllPages((from, to) =>
+        supabase
+          .from("questions")
+          .select("id, topic_id, category, sub_topic_tag, difficulty")
+          .eq("is_active", true)
+          .in("topic_id", topicIds)
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+      return jsonResponse({ data: rows });
+    }
+
+    if (action === "listAttemptsByUser") {
+      const userId = String(payload.userId ?? "");
+      const { data, error } = await supabase
+        .from("exam_attempts")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "getAttemptById") {
+      const attemptId = String(payload.attemptId ?? "");
+      const { data, error } = await supabase
+        .from("exam_attempts")
+        .select("*")
+        .eq("id", attemptId)
+        .maybeSingle();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "findActiveAttempt") {
+      const userId = String(payload.userId ?? "");
+      const packageId = String(payload.packageId ?? "");
+      const { data, error } = await supabase
+        .from("exam_attempts")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("package_id", packageId)
+        .eq("status", "IN_PROGRESS")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "createAttempt") {
+      const row = {
+        user_id: payload.userId,
+        package_id: payload.packageId,
+        regulation_id: payload.regulationId,
+        applied_track: payload.appliedTrack,
+        status: "IN_PROGRESS",
+        duration_minutes: payload.durationMinutes,
+        started_at: payload.startedAt,
+        server_end_time: payload.serverEndTime,
+      };
+      const { data, error } = await supabase
+        .from("exam_attempts")
+        .insert(row)
+        .select("*")
+        .single();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "listDraftAnswers") {
+      const attemptId = String(payload.attemptId ?? "");
+      const { data, error } = await supabase
+        .from("exam_draft_answers")
+        .select("*")
+        .eq("attempt_id", attemptId)
+        .order("question_number", { ascending: true });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "upsertDraftAnswer") {
+      const row = {
+        attempt_id: payload.attemptId,
+        question_id: payload.questionId,
+        question_number: payload.questionNumber,
+        selected_option: payload.option ?? null,
+        is_doubtful: Boolean(payload.isDoubtful),
+        time_spent_sec: Math.max(0, Math.round(Number(payload.timeSpentSec ?? 0))),
+        updated_at: payload.updatedAt ?? new Date().toISOString(),
+      };
+      const { error } = await supabase
+        .from("exam_draft_answers")
+        .upsert(row, { onConflict: "attempt_id,question_id" });
+      if (error) throw error;
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === "completeAttempt") {
+      const attemptId = String(payload.attemptId ?? "");
+      const { data: updated, error: updErr } = await supabase
+        .from("exam_attempts")
+        .update({
+          status: "SUBMITTED",
+          submitted_at: payload.submittedAt,
+          score_twk: payload.scoreTwk,
+          score_tiu: payload.scoreTiu,
+          score_tkp: payload.scoreTkp,
+          total_score: payload.totalScore,
+          is_passed_twk: Boolean(payload.isPassedTwk),
+          is_passed_tiu: Boolean(payload.isPassedTiu),
+          is_passed_tkp: Boolean(payload.isPassedTkp),
+          is_passed_pg: Boolean(payload.isPassedPg),
+          answered_count: payload.answeredCount,
+          total_time_spent_sec: payload.totalTimeSpentSec,
+        })
+        .eq("id", attemptId)
+        .eq("status", "IN_PROGRESS")
+        .select("*")
+        .maybeSingle();
+      if (updErr) throw updErr;
+      if (!updated) {
+        return jsonResponse({ error: "Attempt already submitted or not found", code: "CONFLICT" }, 409);
+      }
+
+      const gradedAnswers = (payload.gradedAnswers as AnyRecord[]) ?? [];
+      const { error: delAnsErr } = await supabase
+        .from("attempt_answers")
+        .delete()
+        .eq("attempt_id", attemptId);
+      if (delAnsErr) throw delAnsErr;
+
+      if (gradedAnswers.length > 0) {
+        const answerRows = gradedAnswers.map((a) => ({
+          attempt_id: attemptId,
+          question_id: a.questionId,
+          question_number: a.questionNumber,
+          selected_option: a.selectedOption ?? null,
+          is_doubtful: Boolean(a.isDoubtful),
+          time_spent_sec: Math.max(0, Math.round(Number(a.timeSpentSec ?? 0))),
+          awarded_score: a.awardedScore,
+          is_correct: a.isCorrect ?? null,
+          last_synced_at: payload.submittedAt,
+        }));
+        const { error: insErr } = await supabase
+          .from("attempt_answers")
+          .insert(answerRows);
+        if (insErr) throw insErr;
+      }
+
+      await supabase.from("exam_draft_answers").delete().eq("attempt_id", attemptId);
+      return jsonResponse({ data: updated });
+    }
+
+    if (action === "listAnswersByAttempt") {
+      const attemptId = String(payload.attemptId ?? "");
+      const { data, error } = await supabase
+        .from("attempt_answers")
+        .select("*")
+        .eq("attempt_id", attemptId)
+        .order("question_number", { ascending: true });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "listFormations") {
+      const { data, error } = await supabase
+        .from("formations")
+        .select("*")
+        .eq("is_active", true)
+        .eq("fiscal_year", 2026)
+        .order("tightening_ratio", { ascending: false });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "listPinnedFormations") {
+      const userId = String(payload.userId ?? "");
+      const { data, error } = await supabase
+        .from("user_pinned_formations")
+        .select("id, user_id, formation_id, is_primary, slot_order, created_at, formations(*)")
+        .eq("user_id", userId)
+        .order("slot_order", { ascending: true });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "replacePinnedFormations") {
+      const userId = String(payload.userId ?? "");
+      const pins = (payload.pins as AnyRecord[]) ?? [];
+      const { error: delErr } = await supabase
+        .from("user_pinned_formations")
+        .delete()
+        .eq("user_id", userId);
+      if (delErr) throw delErr;
+
+      if (pins.length > 0) {
+        const { error: insErr } = await supabase
+          .from("user_pinned_formations")
+          .insert(
+            pins.map((p) => ({
+              id: p.id,
+              user_id: userId,
+              formation_id: p.formationId,
+              is_primary: Boolean(p.isPrimary),
+              slot_order: p.slotOrder,
+            }))
+          );
+        if (insErr) throw insErr;
+      }
+
+      const { data, error } = await supabase
+        .from("user_pinned_formations")
+        .select("id, user_id, formation_id, is_primary, slot_order, created_at, formations(*)")
+        .eq("user_id", userId)
+        .order("slot_order", { ascending: true });
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "listRankingSnapshots") {
+      let query = supabase.from("formation_ranking_snapshots").select("*");
+      if (payload.packageId) {
+        query = query.eq("package_id", String(payload.packageId));
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "createDrillingSession") {
+      const { data, error } = await supabase
+        .from("drilling_sessions")
+        .insert({
+          id: payload.id,
+          user_id: payload.userId,
+          title: payload.title,
+          categories: payload.categories,
+          selected_topic_slugs: payload.selectedTopicSlugs,
+          timing_mode: payload.timingMode,
+          duration_minutes: payload.durationMinutes,
+          per_question_seconds: payload.perQuestionSeconds,
+          status: "IN_PROGRESS",
+          current_index: 0,
+          question_refs: payload.questionRefs,
+          drafts_json: {},
+          started_at: payload.startedAt,
+          server_end_time: payload.serverEndTime,
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "getActiveDrillingSession") {
+      const userId = String(payload.userId ?? "");
+      const { data, error } = await supabase
+        .from("drilling_sessions")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("status", "IN_PROGRESS")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "getDrillingSessionById") {
+      const sessionId = String(payload.sessionId ?? "");
+      const { data, error } = await supabase
+        .from("drilling_sessions")
+        .select("*")
+        .eq("id", sessionId)
+        .maybeSingle();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "syncDrillingDraft") {
+      const sessionId = String(payload.sessionId ?? "");
+      const draft = payload.draft as AnyRecord;
+      const { data: existing, error: fetchErr } = await supabase
+        .from("drilling_sessions")
+        .select("drafts_json, current_index")
+        .eq("id", sessionId)
+        .eq("status", "IN_PROGRESS")
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+      if (!existing) {
+        return jsonResponse({ error: "Drilling session not found or not active" }, 404);
+      }
+      const nextDrafts = {
+        ...((existing.drafts_json as AnyRecord) ?? {}),
+        [String(draft.questionId)]: draft,
+      };
+      const updateRow: AnyRecord = {
+        drafts_json: nextDrafts,
+        updated_at: new Date().toISOString(),
+      };
+      if (typeof payload.currentIndex === "number") {
+        updateRow.current_index = payload.currentIndex;
+      }
+      const { error: updErr } = await supabase
+        .from("drilling_sessions")
+        .update(updateRow)
+        .eq("id", sessionId);
+      if (updErr) throw updErr;
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === "updateDrillingIndex") {
+      const sessionId = String(payload.sessionId ?? "");
+      const currentIndex = Math.max(0, Math.round(Number(payload.currentIndex ?? 0)));
+      const { error } = await supabase
+        .from("drilling_sessions")
+        .update({ current_index: currentIndex, updated_at: new Date().toISOString() })
+        .eq("id", sessionId)
+        .eq("status", "IN_PROGRESS");
+      if (error) throw error;
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === "abandonDrillingSession") {
+      const sessionId = String(payload.sessionId ?? "");
+      const { error } = await supabase
+        .from("drilling_sessions")
+        .update({ status: "ABANDONED", updated_at: new Date().toISOString() })
+        .eq("id", sessionId)
+        .eq("status", "IN_PROGRESS");
+      if (error) throw error;
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === "completeDrillingSession") {
+      const sessionId = String(payload.sessionId ?? "");
+      const { data, error } = await supabase
+        .from("drilling_sessions")
+        .update({
+          status: "SUBMITTED",
+          drafts_json: payload.draftsJson ?? {},
+          graded_summary: payload.gradedSummary,
+          submitted_at: payload.submittedAt,
+          updated_at: payload.submittedAt,
+        })
+        .eq("id", sessionId)
+        .eq("status", "IN_PROGRESS")
+        .select("*")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        return jsonResponse({ error: "Drilling session already submitted or not found" }, 409);
+      }
+      return jsonResponse({ data });
+    }
+
+    if (action === "listDrillingHistory") {
+      const userId = String(payload.userId ?? "");
+      const { data, error } = await supabase
+        .from("drilling_sessions")
+        .select(
+          "id, title, categories, selected_topic_slugs, timing_mode, duration_minutes, per_question_seconds, started_at, submitted_at, graded_summary"
+        )
+        .eq("user_id", userId)
+        .eq("status", "SUBMITTED")
+        .order("submitted_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    return jsonResponse({ error: `Unknown action: ${action}` }, 400);
+  } catch (err) {
+    console.error("[sahabat-cpns-api] error:", err);
+    return jsonResponse(
+      { error: err instanceof Error ? err.message : "Internal Edge Function error" },
+      500
+    );
+  }
+});

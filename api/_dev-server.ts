@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import analyticsHandler from './analytics/[attemptId].js';
+import drillingHandler from './drilling/index.js';
 import examStartHandler from './exam/start.js';
 import examSubmitHandler from './exam/submit.js';
 import examSyncHandler from './exam/sync-answer.js';
@@ -8,6 +9,7 @@ import formationsHandler from './formations/index.js';
 import formationsPinHandler from './formations/pin.js';
 import healthHandler from './health.js';
 import materialsHandler from './materials/index.js';
+import packagesHandler from './packages/index.js';
 import profileTrackHandler from './profile/track.js';
 import regulationsHandler from './regulations.js';
 
@@ -81,6 +83,8 @@ const server = createServer(async (req, res) => {
     '/api/exam/submit': examSubmitHandler,
     '/api/formations': formationsHandler,
     '/api/formations/pin': formationsPinHandler,
+    '/api/packages': packagesHandler,
+    '/api/drilling': drillingHandler,
   };
 
   let handler = routes[pathname];

@@ -1,8 +1,22 @@
 import { DEMO_USER_ID } from '../../src/data/seed-data.js';
 import { withApiHandler } from '../_lib/http.js';
-import { pinFormationService, unpinFormationService } from '../_lib/services.js';
+import {
+  getPinnedFormationsService,
+  pinFormationService,
+  unpinFormationService,
+} from '../_lib/services.js';
 
-export default withApiHandler(['POST', 'DELETE'], 'no-store', async (req, res) => {
+export default withApiHandler(['GET', 'POST', 'DELETE'], 'no-store', async (req, res) => {
+  if (req.method === 'GET') {
+    const userId =
+      typeof req.query.userId === 'string' && req.query.userId.trim()
+        ? req.query.userId.trim()
+        : DEMO_USER_ID;
+    const result = await getPinnedFormationsService(userId);
+    res.status(200).json(result);
+    return;
+  }
+
   if (req.method === 'DELETE') {
     const formationId =
       typeof req.query.formationId === 'string'

@@ -120,7 +120,7 @@ export interface SyncAnswerResponse {
   questionId: string;
   syncedAt: string;
   serverRemainingSec: number;
-  storageBackend: 'redis' | 'memory';
+  storageBackend: 'redis' | 'database' | 'memory';
 }
 
 export interface SubmitExamRequest {

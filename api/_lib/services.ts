@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { DEMO_USER_ID } from '../../src/data/seed-data.js';
 import type {
@@ -15,14 +16,31 @@ import type {
 } from '../../src/types/api.js';
 import type {
   DraftAnswer,
+  ExamAttemptRecord,
+  ExamPackageRecord,
+  ExamRegulationRecord,
   QuestionRecord,
+  TestCategory,
+  UserProfileRecord,
 } from '../../src/types/domain.js';
+import type {
+  ActiveDrillingSession,
+  DrillingCategoryMeta,
+  DrillingCategorySummary,
+  DrillingCurriculumMetaResponse,
+  DrillingGradedSummary,
+  DrillingHistoryItem,
+  DrillingResult,
+  StoredDrillingSession,
+} from '../../src/types/drilling.js';
 import { getExamCache, type ExamCacheAdapter } from './cache.js';
-import { getRepository, type AppRepository } from './repository.js';
+import { getRepository, type AppRepository, type DrillingPoolQuestionMeta } from './repository.js';
 import {
   buildAnalyticsPayload,
+  buildAnswerReviewAndTopics,
   evaluatePassingGrade,
   gradeExamAnswers,
+  IDEAL_SEC_PER_QUESTION,
   NETWORK_GRACE_MS,
 } from './scoring.js';
 
@@ -250,7 +268,21 @@ export async function startExamService(
     existingActive &&
     currentNow.getTime() <= Date.parse(existingActive.serverEndTime) + NETWORK_GRACE_MS
   ) {
-    const savedAnswers = await cache.getDraftAnswers(existingActive.id);
+    const [cachedDrafts, dbDrafts] = await Promise.all([
+      cache.getDraftAnswers(existingActive.id),
+      repo.getDraftAnswers(existingActive.id),
+    ]);
+    const mergedMap = new Map<string, DraftAnswer>();
+    for (const d of dbDrafts) mergedMap.set(d.questionId, d);
+    for (const c of cachedDrafts) {
+      const prev = mergedMap.get(c.questionId);
+      if (!prev || Date.parse(c.updatedAt) >= Date.parse(prev.updatedAt)) {
+        mergedMap.set(c.questionId, c);
+      }
+    }
+    const savedAnswers = Array.from(mergedMap.values()).sort(
+      (a, b) => a.questionNumber - b.questionNumber
+    );
     return {
       attemptId: existingActive.id,
       packageId: pkgBundle.examPackage.id,
@@ -352,14 +384,22 @@ export async function syncAnswerService(
   };
 
   const ttlSeconds = Math.max(3600, attempt.durationMinutes * 60 + 86400);
-  await cache.setDraftAnswer(attempt.id, draft, ttlSeconds);
+  await Promise.all([
+    cache.setDraftAnswer(attempt.id, draft, ttlSeconds),
+    repo.upsertDraftAnswer(attempt.id, draft),
+  ]);
 
   return {
     attemptId: attempt.id,
     questionId: parsed.data.questionId,
     syncedAt: draft.updatedAt,
     serverRemainingSec: Math.max(0, Math.floor((serverEndMs - currentMs) / 1000)),
-    storageBackend: cache.backend,
+    storageBackend:
+      cache.backend === 'redis'
+        ? 'redis'
+        : repo.mode !== 'local'
+          ? 'database'
+          : 'memory',
   };
 }
 
@@ -414,18 +454,18 @@ export async function submitExamService(
     );
   }
 
-  const [pkgBundle, regulation, cachedDrafts] = await Promise.all([
+  const [pkgBundle, regulation, cachedDrafts, dbDrafts] = await Promise.all([
     repo.getPackageWithQuestions(attempt.packageId),
     repo.getRegulationByTrack(attempt.appliedTrack),
     cache.getDraftAnswers(attempt.id),
+    repo.getDraftAnswers(attempt.id),
   ]);
 
   if (!pkgBundle || !regulation) {
     throw new DomainApiError(500, 'INTERNAL_ERROR', 'Data paket atau regulasi ujian tidak lengkap');
   }
 
-  // Gabungkan fallbackAnswers dari localStorage (jika jaringan sempat putus) dengan cache Redis.
-  // Cache Redis lebih diprioritaskan jika timestamp lebih baru; fallback mengisi kekosongan.
+  // Gabungkan fallbackAnswers (browser), draft Postgres, dan cache Redis.
   const mergedMap = new Map<string, DraftAnswer>();
   for (const fb of parsed.data.fallbackAnswers ?? []) {
     mergedMap.set(fb.questionId, {
@@ -437,8 +477,14 @@ export async function submitExamService(
       updatedAt: attempt.startedAt,
     });
   }
+  for (const dbd of dbDrafts) {
+    mergedMap.set(dbd.questionId, dbd);
+  }
   for (const cached of cachedDrafts) {
-    mergedMap.set(cached.questionId, cached);
+    const prev = mergedMap.get(cached.questionId);
+    if (!prev || Date.parse(cached.updatedAt) >= Date.parse(prev.updatedAt)) {
+      mergedMap.set(cached.questionId, cached);
+    }
   }
 
   const grading = gradeExamAnswers(
@@ -635,4 +681,650 @@ export async function unpinFormationService(
       formation: p.formation,
     })),
   };
+}
+
+export async function getProfileService(
+  userId = DEMO_USER_ID,
+  deps?: ServiceDeps
+): Promise<{ user: UserProfileRecord; appliedRegulation: ExamRegulationRecord }> {
+  const { repo } = await resolveDeps(deps);
+  const user = await repo.getUserById(userId);
+  if (!user) {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Profil pengguna tidak ditemukan');
+  }
+  const appliedRegulation = await repo.getRegulationByTrack(user.selectedTrack);
+  if (!appliedRegulation) {
+    throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
+  }
+  return { user, appliedRegulation };
+}
+
+export async function getPackagesService(
+  deps?: ServiceDeps
+): Promise<{ packages: ExamPackageRecord[] }> {
+  const { repo } = await resolveDeps(deps);
+  const packages = await repo.getPublishedPackages();
+  return { packages };
+}
+
+export async function listAttemptsService(
+  userId = DEMO_USER_ID,
+  deps?: ServiceDeps
+): Promise<{ attempts: ExamAttemptRecord[] }> {
+  const { repo } = await resolveDeps(deps);
+  const attempts = await repo.listAttemptsByUser(userId);
+  return { attempts };
+}
+
+export async function getPinnedFormationsService(
+  userId = DEMO_USER_ID,
+  deps?: ServiceDeps
+): Promise<PinFormationResponse> {
+  const { repo } = await resolveDeps(deps);
+  const pinned = await repo.getPinnedFormations(userId);
+  return {
+    pinned: pinned.map((p) => ({
+      slotOrder: p.pin.slotOrder,
+      isPrimary: p.pin.isPrimary,
+      formation: p.formation,
+    })),
+  };
+}
+
+const DRILLING_CATEGORY_INFO: Record<
+  TestCategory,
+  { title: string; subtitle: string; scoringRule: string; passingGradeMin: number | null }
+> = {
+  TWK: {
+    title: 'Tes Wawasan Kebangsaan',
+    subtitle: 'Nasionalisme, Integritas, Bela Negara, Empat Pilar & EYD V',
+    scoringRule: 'Benar +5 · Salah/Kosong 0',
+    passingGradeMin: 65,
+  },
+  TIU: {
+    title: 'Tes Intelegensia Umum',
+    subtitle: 'Verbal Analitis/Induktif/Silogisme, Numerik & Figural 2026',
+    scoringRule: 'Benar +5 · Salah/Kosong 0',
+    passingGradeMin: 80,
+  },
+  TKP: {
+    title: 'Tes Karakteristik Pribadi',
+    subtitle:
+      'Pelayanan Publik, Jejaring, Sosbud, Adaptasi TIK, Profesionalisme & Anti Radikalisme',
+    scoringRule: 'Bobot Berjenjang 1–5 · Kosong 0',
+    passingGradeMin: 166,
+  },
+};
+
+const startDrillingSchema = z.object({
+  userId: z.string().min(1).optional(),
+  selectedTopicSlugs: z.array(z.string().min(1)).min(1),
+  questionCount: z.number().int().min(1).max(150),
+  timingMode: z.enum(['TOTAL', 'PER_QUESTION']),
+  durationMinutes: z.number().int().min(5).max(180),
+  perQuestionSeconds: z.number().int().min(15).max(300),
+  shuffle: z.boolean().optional().default(true),
+});
+
+const syncDrillingSchema = z.object({
+  sessionId: z.string().min(1),
+  questionId: z.string().min(1),
+  questionNumber: z.number().int().min(1).max(200),
+  option: optionEnum.nullable(),
+  isDoubtful: z.boolean(),
+  timeSpentSec: z.number().int().min(0).max(10800),
+  currentIndex: z.number().int().min(0).max(200).optional(),
+});
+
+const updateDrillingIndexSchema = z.object({
+  sessionId: z.string().min(1),
+  currentIndex: z.number().int().min(0).max(200),
+});
+
+const submitDrillingSchema = z.object({
+  sessionId: z.string().min(1),
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().min(1),
+        questionNumber: z.number().int().min(1).max(200),
+        option: optionEnum.nullable(),
+        isDoubtful: z.boolean(),
+        timeSpentSec: z.number().int().min(0).max(10800),
+      })
+    )
+    .optional(),
+});
+
+function fisherYatesShuffle<T>(items: T[]): T[] {
+  const arr = items.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
+  }
+  return arr;
+}
+
+function allocateDrillingPoolProportionally(
+  poolsByTopicId: Array<{ topicId: string; pool: DrillingPoolQuestionMeta[] }>,
+  targetCount: number,
+  shuffle: boolean
+): DrillingPoolQuestionMeta[] {
+  const nonEmpty = poolsByTopicId.filter((p) => p.pool.length > 0);
+  const totalAvailable = nonEmpty.reduce((acc, p) => acc + p.pool.length, 0);
+  if (totalAvailable === 0) return [];
+
+  const capped = Math.min(targetCount, totalAvailable);
+  const exact = nonEmpty.map((entry) => ({
+    ...entry,
+    exactShare: (entry.pool.length * capped) / totalAvailable,
+  }));
+
+  const quotas = exact.map((e) => ({
+    topicId: e.topicId,
+    pool: shuffle ? fisherYatesShuffle(e.pool) : e.pool.slice(),
+    take: Math.min(e.pool.length, Math.floor(e.exactShare)),
+    remainder: e.exactShare - Math.floor(e.exactShare),
+  }));
+
+  let assigned = quotas.reduce((sum, q) => sum + q.take, 0);
+  const byRemainder = quotas
+    .slice()
+    .sort((a, b) => b.remainder - a.remainder);
+
+  while (assigned < capped) {
+    let added = false;
+    for (const q of byRemainder) {
+      if (assigned >= capped) break;
+      if (q.take < q.pool.length) {
+        q.take += 1;
+        assigned += 1;
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+
+  const picked = quotas.flatMap((q) => q.pool.slice(0, q.take));
+  return shuffle ? fisherYatesShuffle(picked) : picked;
+}
+
+function sanitizeDrillingQuestions(
+  ordered: Array<{ questionNumber: number; question: QuestionRecord }>
+): SanitizedQuestion[] {
+  return ordered.map(({ questionNumber, question }) => ({
+    id: question.id,
+    questionNumber,
+    topicId: question.topicId,
+    topicSlug: question.topicSlug,
+    topicName: question.topicName,
+    category: question.category,
+    subTopicTag: question.subTopicTag,
+    difficulty: question.difficulty,
+    questionText: question.questionText,
+    imageUrl: question.imageUrl,
+    options: question.options
+      .slice()
+      .sort((a, b) => a.optionKey.localeCompare(b.optionKey))
+      .map((o) => ({
+        key: o.optionKey,
+        text: o.optionText,
+        imageUrl: o.imageUrl ?? null,
+      })),
+  }));
+}
+
+function buildDrillingTitle(
+  categories: TestCategory[],
+  questionCount: number
+): string {
+  if (categories.length === 1) {
+    return `Drilling Fokus ${categories[0]} (${questionCount} Soal)`;
+  }
+  return `Drilling Campuran ${categories.join('+')} (${questionCount} Soal)`;
+}
+
+export async function getDrillingMetaService(
+  deps?: ServiceDeps
+): Promise<DrillingCurriculumMetaResponse> {
+  const { repo } = await resolveDeps(deps);
+  const [topics, { countsByTopicId }] = await Promise.all([
+    repo.getTopics(),
+    repo.getTopicQuestionCounts(),
+  ]);
+
+  const topicCounts: Record<string, number> = {};
+  for (const t of topics) {
+    topicCounts[t.slug] = countsByTopicId[t.id] ?? 0;
+  }
+
+  const categories: DrillingCategoryMeta[] = (['TWK', 'TIU', 'TKP'] as TestCategory[]).map(
+    (cat) => {
+      const catTopics = topics
+        .filter((t) => t.category === cat)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const questionCount = catTopics.reduce(
+        (sum, t) => sum + (topicCounts[t.slug] ?? 0),
+        0
+      );
+      const metaInfo = DRILLING_CATEGORY_INFO[cat];
+      return {
+        category: cat,
+        title: metaInfo.title,
+        subtitle: metaInfo.subtitle,
+        scoringRule: metaInfo.scoringRule,
+        passingGradeMin: metaInfo.passingGradeMin,
+        questionCount,
+        topics: catTopics,
+      };
+    }
+  );
+
+  const totalQuestions = categories.reduce((sum, c) => sum + c.questionCount, 0);
+  return { categories, topicCounts, totalQuestions };
+}
+
+export async function getActiveDrillingService(
+  userId = DEMO_USER_ID,
+  deps?: ServiceDeps
+): Promise<{ session: ActiveDrillingSession | null }> {
+  const { repo, now } = await resolveDeps(deps);
+  const active = await repo.getActiveDrillingSessionRecord(userId);
+  if (!active) return { session: null };
+
+  if (
+    active.timingMode === 'TOTAL' &&
+    now().getTime() > Date.parse(active.serverEndTime) + NETWORK_GRACE_MS
+  ) {
+    return { session: null };
+  }
+
+  const qIds = active.questionRefs.map((r) => r.questionId);
+  const qList = await repo.listQuestionsByIds(qIds);
+  const qMap = new Map(qList.map((q) => [q.id, q]));
+  const ordered = active.questionRefs
+    .slice()
+    .sort((a, b) => a.questionNumber - b.questionNumber)
+    .map((r) => ({ questionNumber: r.questionNumber, question: qMap.get(r.questionId)! }))
+    .filter((item) => Boolean(item.question));
+
+  return {
+    session: {
+      sessionId: active.id,
+      title: active.title,
+      categories: active.categories,
+      selectedTopicSlugs: active.selectedTopicSlugs,
+      timingMode: active.timingMode,
+      durationMinutes: active.durationMinutes,
+      perQuestionSeconds: active.perQuestionSeconds,
+      status: active.status,
+      startedAt: active.startedAt,
+      serverEndTime: active.serverEndTime,
+      serverNow: now().toISOString(),
+      currentIndex: active.currentIndex,
+      questions: sanitizeDrillingQuestions(ordered),
+      savedAnswers: Object.values(active.drafts).sort(
+        (a, b) => a.questionNumber - b.questionNumber
+      ),
+    },
+  };
+}
+
+export async function startDrillingService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<ActiveDrillingSession> {
+  const parsed = startDrillingSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Konfigurasi drilling tidak valid',
+      parsed.error.flatten()
+    );
+  }
+
+  const { repo, now } = await resolveDeps(deps);
+  const userId = parsed.data.userId ?? DEMO_USER_ID;
+
+  // Batalkan sesi berjalan sebelumnya bila user memulai sesi baru
+  const previousActive = await repo.getActiveDrillingSessionRecord(userId);
+  if (previousActive) {
+    await repo.abandonDrillingSessionRecord(previousActive.id);
+  }
+
+  const allTopics = await repo.getTopics();
+  const slugSet = new Set(parsed.data.selectedTopicSlugs);
+  const chosenTopics = allTopics.filter((t) => slugSet.has(t.slug));
+  if (chosenTopics.length === 0) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'Submateri drilling tidak ditemukan');
+  }
+
+  const pool = await repo.listDrillingQuestionPool(chosenTopics.map((t) => t.id));
+  const poolByTopicId = chosenTopics.map((t) => ({
+    topicId: t.id,
+    pool: pool.filter((q) => q.topicId === t.id),
+  }));
+
+  const pickedMeta = allocateDrillingPoolProportionally(
+    poolByTopicId,
+    parsed.data.questionCount,
+    parsed.data.shuffle
+  );
+  if (pickedMeta.length === 0) {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Soal drilling belum tersedia untuk topik terpilih');
+  }
+
+  const fetchedQuestions = await repo.listQuestionsByIds(pickedMeta.map((p) => p.id));
+  const qById = new Map(fetchedQuestions.map((q) => [q.id, q]));
+  const ordered = pickedMeta
+    .map((m, idx) => ({
+      questionNumber: idx + 1,
+      question: qById.get(m.id)!,
+    }))
+    .filter((item) => Boolean(item.question));
+
+  const categories = Array.from(new Set(chosenTopics.map((t) => t.category)));
+  const currentNow = now();
+  const startedAt = currentNow.toISOString();
+  const totalSec =
+    parsed.data.timingMode === 'PER_QUESTION'
+      ? ordered.length * parsed.data.perQuestionSeconds
+      : parsed.data.durationMinutes * 60;
+  const serverEndTime = new Date(currentNow.getTime() + totalSec * 1000).toISOString();
+
+  const stored = await repo.createDrillingSessionRecord({
+    id: `drill-${randomUUID()}`,
+    userId,
+    title: buildDrillingTitle(categories, ordered.length),
+    categories,
+    selectedTopicSlugs: chosenTopics.map((t) => t.slug),
+    timingMode: parsed.data.timingMode,
+    durationMinutes: parsed.data.durationMinutes,
+    perQuestionSeconds: parsed.data.perQuestionSeconds,
+    questionRefs: ordered.map((o) => ({
+      questionNumber: o.questionNumber,
+      questionId: o.question.id,
+    })),
+    startedAt,
+    serverEndTime,
+  });
+
+  return {
+    sessionId: stored.id,
+    title: stored.title,
+    categories: stored.categories,
+    selectedTopicSlugs: stored.selectedTopicSlugs,
+    timingMode: stored.timingMode,
+    durationMinutes: stored.durationMinutes,
+    perQuestionSeconds: stored.perQuestionSeconds,
+    status: stored.status,
+    startedAt: stored.startedAt,
+    serverEndTime: stored.serverEndTime,
+    serverNow: startedAt,
+    currentIndex: 0,
+    questions: sanitizeDrillingQuestions(ordered),
+    savedAnswers: [],
+  };
+}
+
+export async function syncDrillingService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<{ ok: true; syncedAt: string }> {
+  const parsed = syncDrillingSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'Payload sync drilling tidak valid');
+  }
+
+  const { repo, now } = await resolveDeps(deps);
+  const syncedAt = now().toISOString();
+  const draft: DraftAnswer = {
+    questionId: parsed.data.questionId,
+    questionNumber: parsed.data.questionNumber,
+    option: parsed.data.option,
+    isDoubtful: parsed.data.isDoubtful,
+    timeSpentSec: parsed.data.timeSpentSec,
+    updatedAt: syncedAt,
+  };
+  await repo.syncDrillingDraftRecord(
+    parsed.data.sessionId,
+    draft,
+    parsed.data.currentIndex
+  );
+  return { ok: true, syncedAt };
+}
+
+export async function updateDrillingIndexService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<{ ok: true }> {
+  const parsed = updateDrillingIndexSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'Index soal tidak valid');
+  }
+  const { repo } = await resolveDeps(deps);
+  await repo.updateDrillingIndexRecord(
+    parsed.data.sessionId,
+    parsed.data.currentIndex
+  );
+  return { ok: true };
+}
+
+export async function abandonDrillingService(
+  sessionId: string,
+  deps?: ServiceDeps
+): Promise<{ ok: true }> {
+  if (!sessionId) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'sessionId wajib diisi');
+  }
+  const { repo } = await resolveDeps(deps);
+  await repo.abandonDrillingSessionRecord(sessionId);
+  return { ok: true };
+}
+
+function buildDrillingResultFromStored(
+  stored: StoredDrillingSession,
+  questions: QuestionRecord[],
+  drafts: Record<string, DraftAnswer>,
+  submittedAt: string
+): { result: DrillingResult; gradedSummary: DrillingGradedSummary } {
+  const qById = new Map(questions.map((q) => [q.id, q]));
+  const ordered = stored.questionRefs
+    .slice()
+    .sort((a, b) => a.questionNumber - b.questionNumber)
+    .map((ref) => ({
+      questionNumber: ref.questionNumber,
+      question: qById.get(ref.questionId)!,
+    }))
+    .filter((item) => Boolean(item.question));
+
+  const grading = gradeExamAnswers(ordered, Object.values(drafts));
+  const { topicBreakdown: rawTopics, allReviewItems } = buildAnswerReviewAndTopics(
+    grading.gradedAnswers,
+    qById
+  );
+
+  const totalQuestions = ordered.length;
+  const maxScore = totalQuestions * 5;
+  const obtainedScore = grading.totalScore;
+  const accuracyPercent =
+    maxScore > 0 ? Number(((obtainedScore / maxScore) * 100).toFixed(1)) : 0;
+  const maxPointCount = grading.gradedAnswers.filter(
+    (a) => a.awardedScore === 5
+  ).length;
+  const avgSecPerQuestion =
+    totalQuestions > 0
+      ? Number((grading.totalTimeSpentSec / totalQuestions).toFixed(1))
+      : 0;
+
+  const catAgg = new Map<
+    TestCategory,
+    { questionCount: number; answeredCount: number; obtainedScore: number }
+  >();
+  for (const ans of allReviewItems) {
+    const prev = catAgg.get(ans.category) ?? {
+      questionCount: 0,
+      answeredCount: 0,
+      obtainedScore: 0,
+    };
+    prev.questionCount += 1;
+    if (ans.selectedOption !== null) prev.answeredCount += 1;
+    prev.obtainedScore += ans.awardedScore;
+    catAgg.set(ans.category, prev);
+  }
+
+  const categorySummaries: DrillingCategorySummary[] = stored.categories.map((cat) => {
+    const c = catAgg.get(cat) ?? {
+      questionCount: 0,
+      answeredCount: 0,
+      obtainedScore: 0,
+    };
+    const cMax = c.questionCount * 5;
+    return {
+      category: cat,
+      questionCount: c.questionCount,
+      answeredCount: c.answeredCount,
+      obtainedScore: c.obtainedScore,
+      maxScore: cMax,
+      accuracyPercent:
+        cMax > 0 ? Number(((c.obtainedScore / cMax) * 100).toFixed(1)) : 0,
+    };
+  });
+
+  const topicBreakdown = rawTopics;
+
+  const gradedSummary: DrillingGradedSummary = {
+    submittedAt,
+    totalQuestions,
+    answeredCount: grading.answeredCount,
+    maxPointCount,
+    obtainedScore,
+    maxScore,
+    accuracyPercent,
+    totalTimeSpentSec: grading.totalTimeSpentSec,
+    avgSecPerQuestion,
+    idealSecPerQuestion: IDEAL_SEC_PER_QUESTION,
+    categorySummaries,
+    topicBreakdown,
+  };
+
+  const result: DrillingResult = {
+    sessionId: stored.id,
+    title: stored.title,
+    categories: stored.categories,
+    selectedTopicSlugs: stored.selectedTopicSlugs,
+    timingMode: stored.timingMode,
+    durationMinutes: stored.durationMinutes,
+    perQuestionSeconds: stored.perQuestionSeconds,
+    status: 'SUBMITTED',
+    startedAt: stored.startedAt,
+    submittedAt,
+    totalQuestions,
+    answeredCount: grading.answeredCount,
+    maxPointCount,
+    obtainedScore,
+    maxScore,
+    accuracyPercent,
+    totalTimeSpentSec: grading.totalTimeSpentSec,
+    avgSecPerQuestion,
+    idealSecPerQuestion: IDEAL_SEC_PER_QUESTION,
+    categorySummaries,
+    topicBreakdown,
+    answers: allReviewItems,
+  };
+
+  return { result, gradedSummary };
+}
+
+export async function submitDrillingService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<DrillingResult> {
+  const parsed = submitDrillingSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'Payload submit drilling tidak valid');
+  }
+
+  const { repo, now } = await resolveDeps(deps);
+  const stored = await repo.getDrillingSessionRecordById(parsed.data.sessionId);
+  if (!stored) {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Sesi drilling tidak ditemukan');
+  }
+
+  const questions = await repo.listQuestionsByIds(
+    stored.questionRefs.map((r) => r.questionId)
+  );
+
+  // Bila sudah disubmit sebelumnya (mis. double click), kembalikan hasil tersimpan secara idempoten
+  if (stored.status === 'SUBMITTED') {
+    return buildDrillingResultFromStored(
+      stored,
+      questions,
+      stored.drafts,
+      stored.submittedAt ?? now().toISOString()
+    ).result;
+  }
+
+  const submittedAt = now().toISOString();
+  const mergedDrafts: Record<string, DraftAnswer> = { ...stored.drafts };
+  for (const fb of parsed.data.answers ?? []) {
+    mergedDrafts[fb.questionId] = {
+      questionId: fb.questionId,
+      questionNumber: fb.questionNumber,
+      option: fb.option,
+      isDoubtful: fb.isDoubtful,
+      timeSpentSec: fb.timeSpentSec,
+      updatedAt: submittedAt,
+    };
+  }
+
+  const { result, gradedSummary } = buildDrillingResultFromStored(
+    stored,
+    questions,
+    mergedDrafts,
+    submittedAt
+  );
+
+  await repo.completeDrillingSessionRecord({
+    sessionId: stored.id,
+    submittedAt,
+    draftsJson: mergedDrafts,
+    gradedSummary,
+  });
+
+  return result;
+}
+
+export async function listDrillingHistoryService(
+  userId = DEMO_USER_ID,
+  deps?: ServiceDeps
+): Promise<{ items: DrillingHistoryItem[] }> {
+  const { repo } = await resolveDeps(deps);
+  const items = await repo.listDrillingHistoryRecords(userId);
+  return { items };
+}
+
+export async function getDrillingResultService(
+  sessionId: string,
+  deps?: ServiceDeps
+): Promise<DrillingResult> {
+  if (!sessionId) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'sessionId wajib diisi');
+  }
+  const { repo } = await resolveDeps(deps);
+  const stored = await repo.getDrillingSessionRecordById(sessionId);
+  if (!stored || stored.status !== 'SUBMITTED') {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Hasil sesi drilling tidak ditemukan');
+  }
+
+  const questions = await repo.listQuestionsByIds(
+    stored.questionRefs.map((r) => r.questionId)
+  );
+  return buildDrillingResultFromStored(
+    stored,
+    questions,
+    stored.drafts,
+    stored.submittedAt ?? stored.startedAt
+  ).result;
 }

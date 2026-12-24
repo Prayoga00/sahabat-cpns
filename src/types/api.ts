@@ -125,6 +125,11 @@ export interface SyncAnswerResponse {
 
 export interface SubmitExamRequest {
   attemptId: string;
+  packageId?: string;
+  appliedTrack?: ApplicantTrack;
+  startedAt?: string;
+  serverEndTime?: string;
+  durationMinutes?: number;
   fallbackAnswers?: Array<{
     questionId: string;
     option: OptionKey | null;

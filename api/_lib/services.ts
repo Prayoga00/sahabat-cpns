@@ -80,6 +80,11 @@ export const syncAnswerSchema = z.object({
 
 export const submitExamSchema = z.object({
   attemptId: z.string().min(1),
+  packageId: z.string().min(1).optional(),
+  appliedTrack: trackEnum.optional(),
+  startedAt: z.string().optional(),
+  serverEndTime: z.string().optional(),
+  durationMinutes: z.number().int().min(1).max(300).optional(),
   fallbackAnswers: z
     .array(
       z.object({
@@ -368,7 +373,36 @@ export async function submitExamService(
   }
 
   const { repo, cache, now } = await resolveDeps(deps);
-  const attempt = await repo.getAttemptById(parsed.data.attemptId);
+  let attempt = await repo.getAttemptById(parsed.data.attemptId);
+
+  // Pada mode lokal stateless (mis. Vercel serverless tanpa DATABASE_URL),
+  // fungsi submit berjalan pada instance terpisah dari start sehingga attempt di
+  // memori belum ada. Bila konteks paket disertakan, rekonstruksi sesi agar
+  // penilaian jawaban tetap diproses oleh server tanpa gagal 404.
+  if (!attempt && repo.mode === 'local' && parsed.data.packageId) {
+    const [pkgForRecovery, regForRecovery] = await Promise.all([
+      repo.getPackageWithQuestions(parsed.data.packageId),
+      repo.getRegulationByTrack(parsed.data.appliedTrack ?? 'UMUM'),
+    ]);
+    if (pkgForRecovery && regForRecovery) {
+      const startedAt = parsed.data.startedAt ?? now().toISOString();
+      const durationMinutes =
+        parsed.data.durationMinutes ?? regForRecovery.durationMinutes;
+      const serverEndTime =
+        parsed.data.serverEndTime ??
+        new Date(Date.parse(startedAt) + durationMinutes * 60_000).toISOString();
+      attempt = await repo.createAttempt({
+        userId: DEMO_USER_ID,
+        packageId: pkgForRecovery.examPackage.id,
+        regulationId: regForRecovery.id,
+        appliedTrack: regForRecovery.track,
+        durationMinutes,
+        startedAt,
+        serverEndTime,
+      });
+    }
+  }
+
   if (!attempt) {
     throw new DomainApiError(404, 'NOT_FOUND', 'Sesi ujian tidak ditemukan');
   }

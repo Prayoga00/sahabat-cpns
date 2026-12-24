@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { InMemoryExamCache, resetExamCacheForTests } from '../api/_lib/cache.js';
 import { LocalSeedRepository, resetRepositoryForTests } from '../api/_lib/repository.js';
@@ -16,7 +16,16 @@ import {
   updateProfileTrackService,
 } from '../api/_lib/services.js';
 import examStartHandler from '../api/exam/start.js';
+import examSubmitHandler from '../api/exam/submit.js';
 import formationsHandler from '../api/formations/index.js';
+import {
+  fetchAnalytics,
+  listAttempts,
+  resetApiClientCacheForTests,
+  startExam,
+  submitExam,
+  syncExamAnswer,
+} from '../src/app/lib/api-client.js';
 import {
   ALL_SEED_QUESTIONS,
   DEFAULT_MANDIRI_PACKAGE_ID,
@@ -477,5 +486,186 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
 
     expect(globalTiuIds.size).toBe(770);
     expect(figuralTotal).toBe(154);
+  });
+
+  it('Stateless Vercel fallback: client startExam -> syncExamAnswer -> submitExam -> fetchAnalytics berjalan mulus tanpa 404 lintas Lambda', async () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+
+    const mockStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      clear: () => {
+        store.clear();
+      },
+      key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+      get length() {
+        return store.size;
+      },
+    };
+
+    try {
+      (globalThis as unknown as { window?: unknown }).window = {
+        localStorage: mockStorage,
+        location: { hostname: 'sahabat-cpns.vercel.app' },
+        setTimeout: globalThis.setTimeout,
+        clearTimeout: globalThis.clearTimeout,
+      };
+      resetApiClientCacheForTests();
+
+      // Simulasikan environment Vercel tanpa DATABASE_URL (health -> databaseMode: "local")
+      // dan endpoint /api/exam/* terpisah yang menolak dengan 404 bila sampai terpanggil.
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/health') {
+          return new Response(
+            JSON.stringify({ status: 'ok', databaseMode: 'local', cacheBackend: 'memory' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Sesi ujian tidak ditemukan' } }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } }
+        );
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const started = await startExam({ packageId: DEFAULT_MANDIRI_PACKAGE_ID });
+      expect(started.questions).toHaveLength(110);
+
+      const q1 = started.questions[0]!;
+      await syncExamAnswer({
+        attemptId: started.attemptId,
+        questionId: q1.id,
+        questionNumber: 1,
+        option: 'A',
+        isDoubtful: false,
+        timeSpentSec: 15,
+      });
+
+      const submitted = await submitExam({
+        attemptId: started.attemptId,
+        packageId: started.packageId,
+        appliedTrack: started.appliedTrack,
+        startedAt: started.startedAt,
+        serverEndTime: started.serverEndTime,
+        durationMinutes: started.durationMinutes,
+        fallbackAnswers: started.questions.map((q, idx) => ({
+          questionId: q.id,
+          option: idx === 0 ? 'A' : null,
+          isDoubtful: false,
+          timeSpentSec: idx === 0 ? 15 : 0,
+        })),
+      });
+
+      expect(submitted.attemptId).toBe(started.attemptId);
+      expect(submitted.status).toBe('SUBMITTED');
+      expect(submitted.answeredCount).toBe(1);
+
+      const history = await listAttempts();
+      expect(history.some((a) => a.id === submitted.attemptId && a.status === 'SUBMITTED')).toBe(
+        true
+      );
+
+      const analytics = await fetchAnalytics(submitted.attemptId);
+      expect(analytics.attempt.id).toBe(submitted.attemptId);
+
+      // Pastikan /api/exam/sync-answer & /api/exam/submit tidak menimbulkan request 404 sia-sia
+      const calledExamApiUrls = fetchMock.mock.calls
+        .map((c) => String(c[0]))
+        .filter((u) => u.startsWith('/api/exam/'));
+      expect(calledExamApiUrls).toEqual([]);
+
+      // Fallback defensif bila localStorage dibersihkan di tengah ujian tetapi metadata paket dikirim
+      store.clear();
+      const recoveredSubmit = await submitExam({
+        attemptId: 'orphan-lambda-attempt-id',
+        packageId: DEFAULT_MANDIRI_PACKAGE_ID,
+        appliedTrack: 'UMUM',
+        fallbackAnswers: [
+          {
+            questionId: q1.id,
+            option: 'B',
+            isDoubtful: false,
+            timeSpentSec: 20,
+          },
+        ],
+      });
+      expect(recoveredSubmit.attemptId).toBe('orphan-lambda-attempt-id');
+      expect(recoveredSubmit.answeredCount).toBe(1);
+    } finally {
+      resetApiClientCacheForTests();
+      globalThis.fetch = prevFetch;
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as unknown as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+
+  it('Server /api/exam/submit pada mode local stateless mendukung pemulihan lewat packageId & fallbackAnswers', async () => {
+    const firstQuestion = SEED_QUESTIONS[0]!;
+    const correctOption =
+      firstQuestion.options.find((o) => o.isCorrect)?.optionKey ?? 'A';
+
+    // Tanpa packageId: tetap mengembalikan 404 NOT_FOUND untuk attemptId asing
+    await expect(
+      submitExamService({ attemptId: 'non-existent-attempt' })
+    ).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      statusCode: 404,
+    });
+
+    // Dengan packageId + fallbackAnswers: HTTP /api/exam/submit memproses skor (200 OK)
+    let status = 200;
+    let payload: unknown;
+    const mockRes = {
+      setHeader() {
+        return this;
+      },
+      status(code: number) {
+        status = code;
+        return this;
+      },
+      json(body: unknown) {
+        payload = body;
+        return this;
+      },
+      end() {
+        return this;
+      },
+    } as unknown as VercelResponse;
+
+    await examSubmitHandler(
+      {
+        method: 'POST',
+        body: {
+          attemptId: 'stateless-lambda-attempt-id',
+          packageId: DEFAULT_MANDIRI_PACKAGE_ID,
+          appliedTrack: 'UMUM',
+          fallbackAnswers: [
+            {
+              questionId: firstQuestion.id,
+              option: correctOption,
+              isDoubtful: false,
+              timeSpentSec: 25,
+            },
+          ],
+        },
+        query: {},
+      } as unknown as VercelRequest,
+      mockRes
+    );
+
+    expect(status).toBe(200);
+    expect((payload as { totalScore: number; answeredCount: number }).totalScore).toBeGreaterThanOrEqual(5);
+    expect((payload as { answeredCount: number }).answeredCount).toBe(1);
   });
 });

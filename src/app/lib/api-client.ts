@@ -481,7 +481,7 @@ async function tryApiFetch<T>(
 ): Promise<T | null> {
   if (
     typeof window !== "undefined" &&
-    window.location.hostname.endsWith(".github.io")
+    window.location?.hostname?.endsWith(".github.io")
   ) {
     return null;
   }
@@ -510,6 +510,28 @@ async function tryApiFetch<T>(
   }
 }
 
+let persistentApiPromise: Promise<boolean> | null = null;
+
+async function hasPersistentApi(): Promise<boolean> {
+  if (
+    typeof window !== "undefined" &&
+    window.location?.hostname?.endsWith(".github.io")
+  ) {
+    return false;
+  }
+  if (!persistentApiPromise) {
+    persistentApiPromise = (async () => {
+      const health = await tryApiFetch<{ databaseMode?: string }>("/api/health");
+      return health?.databaseMode === "postgres";
+    })();
+  }
+  return persistentApiPromise;
+}
+
+export function resetApiClientCacheForTests(): void {
+  persistentApiPromise = null;
+}
+
 export async function fetchRegulations(): Promise<RegulationsResponse> {
   const remote = await tryApiFetch<RegulationsResponse>("/api/regulations");
   if (remote) return remote;
@@ -532,13 +554,12 @@ export async function fetchProfile(): Promise<
 export async function updateProfileTrack(
   payload: UpdateProfileTrackRequest
 ): Promise<UpdateProfileTrackResponse> {
-  const remote = await tryApiFetch<UpdateProfileTrackResponse>(
-    "/api/profile/track",
-    {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    }
-  );
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<UpdateProfileTrackResponse>("/api/profile/track", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      })
+    : null;
 
   const db = loadLocalDb();
   const reg =
@@ -657,18 +678,79 @@ export async function listAttempts(): Promise<LocalAttemptSummary[]> {
 export async function startExam(
   payload: StartExamRequest
 ): Promise<StartExamResponse> {
-  const db = loadLocalDb();
+  let db = loadLocalDb();
   const pkg =
     SEED_PACKAGES.find((p) => p.id === payload.packageId) ?? SEED_PACKAGES[0]!;
   const reg =
     SEED_REGULATIONS.find((r) => r.track === db.user.selectedTrack) ??
     SEED_REGULATIONS[0]!;
 
-  const remote = await tryApiFetch<StartExamResponse>("/api/exam/start", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-  if (remote) return remote;
+  // Tandai sesi IN_PROGRESS yang sudah kedaluwarsa agar tidak terus menawarkan Lanjutkan Sesi
+  const nowMs = Date.now();
+  let expiredChanged = false;
+  for (const item of db.attempts) {
+    if (
+      item.packageId === pkg.id &&
+      item.status === "IN_PROGRESS" &&
+      new Date(item.serverEndTime).getTime() <= nowMs
+    ) {
+      item.status = "EXPIRED";
+      expiredChanged = true;
+    }
+  }
+  if (expiredChanged) {
+    saveLocalDb(db);
+  }
+
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<StartExamResponse>("/api/exam/start", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      })
+    : null;
+
+  if (remote) {
+    // Sinkronkan attempt dari backend persisten ke localStorage agar submit, histori,
+    // halaman nilai, dan pembahasan selalu menemukan sesi tersebut.
+    db = loadLocalDb();
+    const remoteReg =
+      SEED_REGULATIONS.find((r) => r.track === remote.appliedTrack) ?? reg;
+    const remoteAttempt: ExamAttemptRecord = {
+      id: remote.attemptId,
+      userId: db.user.id,
+      packageId: remote.packageId,
+      regulationId: remoteReg.id,
+      appliedTrack: remote.appliedTrack,
+      status: remote.status,
+      durationMinutes: remote.durationMinutes,
+      startedAt: remote.startedAt,
+      serverEndTime: remote.serverEndTime,
+      submittedAt: null,
+      scoreTwk: 0,
+      scoreTiu: 0,
+      scoreTkp: 0,
+      totalScore: 0,
+      isPassedTwk: false,
+      isPassedTiu: false,
+      isPassedTkp: false,
+      isPassedPg: false,
+      answeredCount: remote.savedAnswers.filter((a) => a.option !== null).length,
+      totalTimeSpentSec: 0,
+    };
+    const idx = db.attempts.findIndex((a) => a.id === remote.attemptId);
+    if (idx >= 0) {
+      db.attempts[idx] = { ...db.attempts[idx]!, ...remoteAttempt };
+    } else {
+      db.attempts.unshift(remoteAttempt);
+    }
+    const existingDrafts = db.draftsByAttemptId[remote.attemptId] ?? {};
+    for (const ans of remote.savedAnswers) {
+      existingDrafts[ans.questionId] = ans;
+    }
+    db.draftsByAttemptId[remote.attemptId] = existingDrafts;
+    saveLocalDb(db);
+    return remote;
+  }
 
   const orderedQuestions = resolveOrderedQuestions(pkg.id);
 
@@ -780,10 +862,12 @@ export async function syncExamAnswer(
   db.draftsByAttemptId[payload.attemptId] = attemptDrafts;
   saveLocalDb(db);
 
-  const remote = await tryApiFetch<SyncAnswerResponse>("/api/exam/sync-answer", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<SyncAnswerResponse>("/api/exam/sync-answer", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      })
+    : null;
   if (remote) return remote;
 
   const attempt = db.attempts.find((a) => a.id === payload.attemptId);
@@ -808,14 +892,59 @@ export async function syncExamAnswer(
 export async function submitExam(
   payload: SubmitExamRequest
 ): Promise<SubmitExamResponse> {
-  const remote = await tryApiFetch<SubmitExamResponse>("/api/exam/submit", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<SubmitExamResponse>("/api/exam/submit", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      })
+    : null;
 
   const db = loadLocalDb();
-  const attemptIdx = db.attempts.findIndex((a) => a.id === payload.attemptId);
-  const existing = attemptIdx >= 0 ? db.attempts[attemptIdx] : undefined;
+  let attemptIdx = db.attempts.findIndex((a) => a.id === payload.attemptId);
+  let existing = attemptIdx >= 0 ? db.attempts[attemptIdx] : undefined;
+
+  // Fallback defensif bila attemptId berasal dari backend stateless atau sesi sebelumnya
+  // sebelum tersinkron ke localStorage, selama konteks paket atau respons remote tersedia.
+  if (!existing && (payload.packageId || remote)) {
+    const resolvedPackageId = payload.packageId ?? DEFAULT_MANDIRI_PACKAGE_ID;
+    const resolvedTrack =
+      remote?.appliedTrack ?? payload.appliedTrack ?? db.user.selectedTrack;
+    const reg =
+      SEED_REGULATIONS.find((r) => r.track === resolvedTrack) ??
+      SEED_REGULATIONS[0]!;
+    const startedAt = payload.startedAt ?? new Date().toISOString();
+    const durationMinutes = payload.durationMinutes ?? reg.durationMinutes;
+    const serverEndTime =
+      payload.serverEndTime ??
+      new Date(
+        new Date(startedAt).getTime() + durationMinutes * 60 * 1000
+      ).toISOString();
+
+    existing = {
+      id: remote?.attemptId ?? payload.attemptId,
+      userId: db.user.id,
+      packageId: resolvedPackageId,
+      regulationId: reg.id,
+      appliedTrack: resolvedTrack,
+      status: "IN_PROGRESS",
+      durationMinutes,
+      startedAt,
+      serverEndTime,
+      submittedAt: null,
+      scoreTwk: 0,
+      scoreTiu: 0,
+      scoreTkp: 0,
+      totalScore: 0,
+      isPassedTwk: false,
+      isPassedTiu: false,
+      isPassedTkp: false,
+      isPassedPg: false,
+      answeredCount: 0,
+      totalTimeSpentSec: 0,
+    };
+    db.attempts.unshift(existing);
+    attemptIdx = 0;
+  }
 
   if (existing) {
     const orderedQuestions = resolveOrderedQuestions(existing.packageId);
@@ -859,29 +988,30 @@ export async function submitExam(
       reg
     );
 
-    const submittedAt = new Date().toISOString();
+    const submittedAt = remote?.submittedAt ?? new Date().toISOString();
     const expired =
       Date.now() > new Date(existing.serverEndTime).getTime() + NETWORK_GRACE_MS;
-    const status = expired ? "EXPIRED" : "SUBMITTED";
+    const status = remote?.status ?? (expired ? "EXPIRED" : "SUBMITTED");
 
     const updated: ExamAttemptRecord = {
       ...existing,
+      id: remote?.attemptId ?? existing.id,
       status,
       submittedAt,
-      scoreTwk: graded.scoreTwk,
-      scoreTiu: graded.scoreTiu,
-      scoreTkp: graded.scoreTkp,
-      totalScore: graded.totalScore,
-      isPassedTwk: pg.isPassedTwk,
-      isPassedTiu: pg.isPassedTiu,
-      isPassedTkp: pg.isPassedTkp,
-      isPassedPg: pg.isPassedPg,
-      answeredCount: graded.answeredCount,
-      totalTimeSpentSec: graded.totalTimeSpentSec,
+      scoreTwk: remote?.scoreTwk ?? graded.scoreTwk,
+      scoreTiu: remote?.scoreTiu ?? graded.scoreTiu,
+      scoreTkp: remote?.scoreTkp ?? graded.scoreTkp,
+      totalScore: remote?.totalScore ?? graded.totalScore,
+      isPassedTwk: remote?.passingGradeCheck.isPassedTwk ?? pg.isPassedTwk,
+      isPassedTiu: remote?.passingGradeCheck.isPassedTiu ?? pg.isPassedTiu,
+      isPassedTkp: remote?.passingGradeCheck.isPassedTkp ?? pg.isPassedTkp,
+      isPassedPg: remote?.passingGradeCheck.isPassedPg ?? pg.isPassedPg,
+      answeredCount: remote?.answeredCount ?? graded.answeredCount,
+      totalTimeSpentSec: remote?.totalTimeSpentSec ?? graded.totalTimeSpentSec,
     };
 
     db.attempts[attemptIdx] = updated;
-    db.answersByAttemptId[existing.id] = graded.gradedAnswers;
+    db.answersByAttemptId[updated.id] = graded.gradedAnswers;
     saveLocalDb(db);
 
     if (remote) return remote;
@@ -921,9 +1051,11 @@ export async function fetchAnalytics(
   attemptId: string,
   filter: AnswerReviewFilter = "ALL"
 ): Promise<AnalyticsResponse> {
-  const remote = await tryApiFetch<AnalyticsResponse>(
-    `/api/analytics/${encodeURIComponent(attemptId)}?filter=${filter}`
-  );
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<AnalyticsResponse>(
+        `/api/analytics/${encodeURIComponent(attemptId)}?filter=${filter}`
+      )
+    : null;
   if (remote) return remote;
 
   const db = loadLocalDb();
@@ -1064,10 +1196,12 @@ export async function fetchPinnedFormations(): Promise<PinFormationResponse> {
 export async function pinFormation(
   payload: PinFormationRequest
 ): Promise<PinFormationResponse> {
-  const remote = await tryApiFetch<PinFormationResponse>("/api/formations/pin", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<PinFormationResponse>("/api/formations/pin", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      })
+    : null;
 
   const db = loadLocalDb();
   const isPrimary = payload.isPrimary ?? false;
@@ -1127,10 +1261,12 @@ export async function pinFormation(
 export async function unpinFormation(
   formationId: string
 ): Promise<PinFormationResponse> {
-  const remote = await tryApiFetch<PinFormationResponse>(
-    `/api/formations/pin?formationId=${encodeURIComponent(formationId)}`,
-    { method: "DELETE" }
-  );
+  const remote = (await hasPersistentApi())
+    ? await tryApiFetch<PinFormationResponse>(
+        `/api/formations/pin?formationId=${encodeURIComponent(formationId)}`,
+        { method: "DELETE" }
+      )
+    : null;
 
   const db = loadLocalDb();
   db.pinnedFormations = db.pinnedFormations

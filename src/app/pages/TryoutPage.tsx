@@ -559,6 +559,7 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
   );
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [draftsByQId, setDraftsByQId] = useState<Record<string, DraftAnswer>>(
     {}
@@ -653,6 +654,8 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
   const submitMutation = useMutation({
     mutationFn: submitExam,
     onSuccess: (res) => {
+      setSubmitError(null);
+      setConfirmSubmitOpen(false);
       clearTryoutBriefed(packageId);
       setActiveAttemptId(null);
       setLastAnalyticsAttemptId(res.attemptId);
@@ -666,17 +669,23 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
       });
       navigate(`/tryout/hasil/${packageId}/${res.attemptId}`);
     },
-    onError: () => {
+    onError: (err) => {
       autoSubmittedRef.current = false;
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Terjadi kendala saat menyimpan hasil ujian.";
+      setSubmitError(msg);
+      setConfirmSubmitOpen(true);
       toast.error("Gagal mengumpulkan ujian", {
-        description: "Silakan coba klik Kumpulkan Ujian sekali lagi.",
+        description: `${msg} Silakan coba klik Ya, Kumpulkan Sekarang sekali lagi.`,
       });
     },
   });
 
   const triggerSubmit = useCallback(() => {
     if (!session || submitMutation.isPending) return;
-    setConfirmSubmitOpen(false);
+    setSubmitError(null);
     const fallbackAnswers = session.questions.map((q) => {
       const d = draftsRef.current[q.id];
       return {
@@ -688,9 +697,17 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
     });
     submitMutation.mutate({
       attemptId: session.attemptId,
+      packageId: session.packageId,
+      appliedTrack: session.appliedTrack,
+      startedAt: session.startedAt,
+      serverEndTime: session.serverEndTime,
+      durationMinutes: session.durationMinutes,
       fallbackAnswers,
     });
   }, [session, submitMutation]);
+
+  const triggerSubmitRef = useRef(triggerSubmit);
+  triggerSubmitRef.current = triggerSubmit;
 
   // Countdown + Per-question time-spent ticker (1s interval)
   useEffect(() => {
@@ -726,12 +743,12 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
         toast.warning("Waktu ujian CAT telah habis", {
           description: "Jawaban Anda sedang dikirim secara otomatis.",
         });
-        triggerSubmit();
+        triggerSubmitRef.current();
       }
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [session, currentIndex, triggerSubmit]);
+  }, [session, currentIndex]);
 
   // Persist local backup on change
   useEffect(() => {
@@ -1082,7 +1099,11 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
               type="button"
               variant="default"
               className="min-h-10"
-              onClick={() => setConfirmSubmitOpen(true)}
+              data-testid="finish-tryout-button"
+              onClick={() => {
+                setSubmitError(null);
+                setConfirmSubmitOpen(true);
+              }}
             >
               <Send data-icon="inline-start" />
               Selesai &amp; Kumpulkan
@@ -1235,7 +1256,11 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
               <Button
                 type="button"
                 className="min-h-10"
-                onClick={() => setConfirmSubmitOpen(true)}
+                data-testid="finish-tryout-footer-button"
+                onClick={() => {
+                  setSubmitError(null);
+                  setConfirmSubmitOpen(true);
+                }}
               >
                 <Send data-icon="inline-start" />
                 Kumpulkan Ujian
@@ -1290,10 +1315,24 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
             </div>
           </div>
 
+          {submitError && (
+            <Alert variant="destructive">
+              <AlertTriangle />
+              <AlertTitle>Gagal Mengumpulkan Ujian</AlertTitle>
+              <AlertDescription>{submitError}</AlertDescription>
+            </Alert>
+          )}
+
           <AlertDialogFooter>
-            <AlertDialogCancel>Kembali ke Soal</AlertDialogCancel>
+            <AlertDialogCancel disabled={submitMutation.isPending}>
+              Kembali ke Soal
+            </AlertDialogCancel>
             <AlertDialogAction
-              onClick={triggerSubmit}
+              data-testid="confirm-submit-tryout"
+              onClick={(e) => {
+                e.preventDefault();
+                triggerSubmit();
+              }}
               disabled={submitMutation.isPending}
             >
               {submitMutation.isPending ? (

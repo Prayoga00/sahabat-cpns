@@ -3,6 +3,18 @@ import type { OptionKey, QuestionRecord } from "@/types/domain";
 
 export const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D", "E"];
 
+/** Menyelaraskan path aset statis `public/` terhadap `import.meta.env.BASE_URL` (mis. `/` atau `/sahabat-cpns/`). */
+export function resolvePublicUrl(assetPath: string): string {
+  if (/^(?:[a-z]+:)?\/\//i.test(assetPath) || assetPath.startsWith("data:")) {
+    return assetPath;
+  }
+  const rawBase =
+    (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+  const normalizedBase = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+  const cleanPath = assetPath.replace(/^\/+/, "");
+  return cleanPath ? `${normalizedBase}${cleanPath}` : normalizedBase;
+}
+
 /** Memformat detik menjadi string jam digital HH:MM:SS. */
 export function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));

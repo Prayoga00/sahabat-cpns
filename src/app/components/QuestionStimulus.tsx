@@ -1,4 +1,5 @@
 import { MarkdownContent } from "@/app/components/MarkdownContent";
+import { resolvePublicUrl } from "@/app/lib/exam-helpers";
 import { cn } from "@/lib/utils";
 
 interface QuestionStimulusProps {
@@ -34,7 +35,7 @@ export function QuestionStimulus({
       {imageUrl && (
         <figure className="overflow-hidden rounded-xl border border-border/80 bg-white p-3 shadow-2xs sm:p-4">
           <img
-            src={imageUrl}
+            src={resolvePublicUrl(imageUrl)}
             alt={altText}
             width={640}
             height={320}

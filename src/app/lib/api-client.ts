@@ -479,6 +479,12 @@ async function tryApiFetch<T>(
   input: string,
   init?: RequestInit
 ): Promise<T | null> {
+  if (
+    typeof window !== "undefined" &&
+    window.location.hostname.endsWith(".github.io")
+  ) {
+    return null;
+  }
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 1400);

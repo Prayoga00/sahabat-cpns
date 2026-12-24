@@ -20,6 +20,7 @@ import { useTheme } from "next-themes";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { fetchProfile, fetchRegulations } from "@/app/lib/api-client";
+import { resolvePublicUrl } from "@/app/lib/exam-helpers";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -433,14 +434,14 @@ export function AppLayout({ children }: AppLayoutProps) {
                 <Link to="/dashboard" aria-label="Sahabat CPNS — Dashboard">
                   <div className="flex items-center group-data-[collapsible=icon]:hidden">
                     <img
-                      src="/logos/logo-Sahabat-CPNS-logo-with-text-default.svg"
+                      src={resolvePublicUrl("logos/logo-Sahabat-CPNS-logo-with-text-default.svg")}
                       alt="Sahabat CPNS"
                       width={142}
                       height={42}
                       className="block h-9 w-auto max-w-full object-contain dark:hidden"
                     />
                     <img
-                      src="/logos/logo-Sahabat-CPNS-logo-with-text-black-white.svg"
+                      src={resolvePublicUrl("logos/logo-Sahabat-CPNS-logo-with-text-black-white.svg")}
                       alt="Sahabat CPNS"
                       width={142}
                       height={42}
@@ -449,14 +450,14 @@ export function AppLayout({ children }: AppLayoutProps) {
                   </div>
                   <div className="hidden size-7 items-center justify-center group-data-[collapsible=icon]:flex">
                     <img
-                      src="/logos/logo-Sahabat-CPNS-logo-with-default.svg"
+                      src={resolvePublicUrl("logos/logo-Sahabat-CPNS-logo-with-default.svg")}
                       alt="Sahabat CPNS"
                       width={28}
                       height={28}
                       className="block size-7 object-contain dark:hidden"
                     />
                     <img
-                      src="/logos/logo-Sahabat-CPNS-logo-with-white.svg"
+                      src={resolvePublicUrl("logos/logo-Sahabat-CPNS-logo-with-white.svg")}
                       alt="Sahabat CPNS"
                       width={28}
                       height={28}
@@ -605,7 +606,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 tooltip="Beranda Publik"
                 className="rounded-xl font-medium"
               >
-                <a href="/" aria-label="Beranda Publik">
+                <a href={resolvePublicUrl("")} aria-label="Beranda Publik">
                   <ArrowLeft />
                   <span>Beranda Publik</span>
                 </a>

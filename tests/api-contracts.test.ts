@@ -1,0 +1,481 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { InMemoryExamCache, resetExamCacheForTests } from '../api/_lib/cache.js';
+import { LocalSeedRepository, resetRepositoryForTests } from '../api/_lib/repository.js';
+import {
+  DomainApiError,
+  getAnalyticsService,
+  getFormationsService,
+  getMaterialsService,
+  getRegulationsService,
+  pinFormationService,
+  startExamService,
+  submitExamService,
+  syncAnswerService,
+  unpinFormationService,
+  updateProfileTrackService,
+} from '../api/_lib/services.js';
+import examStartHandler from '../api/exam/start.js';
+import formationsHandler from '../api/formations/index.js';
+import {
+  ALL_SEED_QUESTIONS,
+  DEFAULT_MANDIRI_PACKAGE_ID,
+  DEMO_USER_ID,
+  SEED_FORMATIONS,
+  SEED_PACKAGES,
+  SEED_QUESTIONS,
+} from '../src/data/seed-data.js';
+
+describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
+  beforeEach(() => {
+    resetRepositoryForTests(new LocalSeedRepository());
+    resetExamCacheForTests(new InMemoryExamCache());
+  });
+
+  it('Epic 1: mengkalibrasi durasi 130 menit untuk Disabilitas Sensorik Netra dan 100 menit untuk Umum', async () => {
+    const regs = await getRegulationsService(2026);
+    expect(regs.regulations).toHaveLength(6);
+
+    const netraProfile = await updateProfileTrackService({
+      userId: DEMO_USER_ID,
+      selectedTrack: 'DISABILITY_NETRA',
+    });
+    expect(netraProfile.appliedRegulation.durationMinutes).toBe(130);
+
+    const examNetra = await startExamService({
+      packageId: DEFAULT_MANDIRI_PACKAGE_ID,
+      userId: DEMO_USER_ID,
+    });
+    expect(examNetra.durationMinutes).toBe(130);
+
+    const diffMs =
+      Date.parse(examNetra.serverEndTime) - Date.parse(examNetra.startedAt);
+    expect(diffMs).toBe(130 * 60_000);
+  });
+
+  it('Epic 2: menyediakan kurikulum materi 2026 TWK, TIU, TKP lengkap beserta cheatsheet', async () => {
+    const tiu = await getMaterialsService({ category: 'TIU' });
+    const slugs = tiu.topics.map((t) => t.slug);
+    expect(slugs).toContain('tiu-verbal-induktif');
+    expect(slugs).toContain('tiu-figural-matriks');
+    expect(tiu.materials.length).toBeGreaterThanOrEqual(8);
+    expect(tiu.materials[0]?.cheatsheetMarkdown).toContain('Cheatsheet');
+  });
+
+  it('Epic 3: menyembunyikan kunci jawaban saat /api/exam/start (Anti-Cheat) & memulihkan draft saat reconnect', async () => {
+    const clockStart = new Date('2026-08-01T02:00:00.000Z');
+    const started = await startExamService(
+      { packageId: DEFAULT_MANDIRI_PACKAGE_ID, userId: DEMO_USER_ID },
+      { now: () => clockStart }
+    );
+
+    expect(started.resumed).toBe(false);
+    expect(started.questions).toHaveLength(110);
+    expect(started.questions.filter((q) => q.category === 'TWK')).toHaveLength(30);
+    expect(started.questions.filter((q) => q.category === 'TIU')).toHaveLength(35);
+    expect(started.questions.filter((q) => q.category === 'TKP')).toHaveLength(45);
+
+    const firstQuestion = started.questions[0]!;
+    expect('explanationMarkdown' in firstQuestion).toBe(false);
+    expect('isCorrect' in firstQuestion.options[0]!).toBe(false);
+    expect('scoreWeight' in firstQuestion.options[0]!).toBe(false);
+
+    // Simulasi auto-save jawaban ke cache
+    const syncRes = await syncAnswerService(
+      {
+        attemptId: started.attemptId,
+        questionId: firstQuestion.id,
+        questionNumber: 1,
+        option: 'A',
+        isDoubtful: true,
+        timeSpentSec: 47,
+      },
+      { now: () => new Date('2026-08-01T02:00:47.000Z') }
+    );
+    expect(syncRes.storageBackend).toBe('memory');
+    expect(syncRes.serverRemainingSec).toBe(100 * 60 - 47);
+
+    // Simulasi refresh browser -> memulihkan attempt dan draft jawaban
+    const resumed = await startExamService(
+      { packageId: DEFAULT_MANDIRI_PACKAGE_ID, userId: DEMO_USER_ID },
+      { now: () => new Date('2026-08-01T02:01:10.000Z') }
+    );
+    expect(resumed.resumed).toBe(true);
+    expect(resumed.attemptId).toBe(started.attemptId);
+    expect(resumed.savedAnswers).toHaveLength(1);
+    expect(resumed.savedAnswers[0]?.option).toBe('A');
+    expect(resumed.savedAnswers[0]?.isDoubtful).toBe(true);
+  });
+
+  it('Epic 3: menolak sync-answer apabila melewati serverEndTime + 5 detik toleransi', async () => {
+    const clockStart = new Date('2026-08-01T02:00:00.000Z');
+    const started = await startExamService(
+      { packageId: DEFAULT_MANDIRI_PACKAGE_ID },
+      { now: () => clockStart }
+    );
+
+    const lateTime = new Date(Date.parse(started.serverEndTime) + 6_000);
+    await expect(
+      syncAnswerService(
+        {
+          attemptId: started.attemptId,
+          questionId: started.questions[0]!.id,
+          option: 'B',
+          isDoubtful: false,
+          timeSpentSec: 30,
+        },
+        { now: () => lateTime }
+      )
+    ).rejects.toMatchObject({
+      code: 'EXAM_EXPIRED',
+      statusCode: 410,
+    });
+  });
+
+  it('Epic 3 & 4: menghitung skor TWK/TIU/TKP, validasi PG, idempoten submit & analitik lengkap', async () => {
+    const started = await startExamService({
+      packageId: DEFAULT_MANDIRI_PACKAGE_ID,
+    });
+
+    // Jawab seluruh 110 soal dengan opsi terbaik agar lulus Passing Grade
+    for (let i = 0; i < SEED_QUESTIONS.length; i++) {
+      const q = SEED_QUESTIONS[i]!;
+      const bestOption =
+        q.category === 'TKP'
+          ? q.options.slice().sort((a, b) => b.scoreWeight - a.scoreWeight)[0]!
+          : q.options.find((o) => o.isCorrect)!;
+
+      // Sengaja buat 1 soal TWK salah & 1 soal TKP poin 4 & 1 soal kosong untuk uji filter analitik
+      let chosen: 'A' | 'B' | 'C' | 'D' | 'E' | null = bestOption.optionKey;
+      if (i === 0) {
+        chosen = q.options.find((o) => !o.isCorrect)!.optionKey;
+      } else if (i === 1) {
+        chosen = null;
+      } else if (q.category === 'TKP' && i === 65) {
+        chosen = q.options.find((o) => o.scoreWeight === 4)!.optionKey;
+      }
+
+      if (chosen !== null) {
+        await syncAnswerService({
+          attemptId: started.attemptId,
+          questionId: q.id,
+          questionNumber: i + 1,
+          option: chosen,
+          isDoubtful: false,
+          timeSpentSec: i === 10 ? 185 : 45,
+        });
+      }
+    }
+
+    const submitted = await submitExamService({ attemptId: started.attemptId });
+    expect(submitted.scoreTwk).toBe(28 * 5); // 28 benar dari 30
+    expect(submitted.scoreTiu).toBe(35 * 5); // 35 benar dari 35
+    expect(submitted.scoreTkp).toBe(44 * 5 + 4); // 44 poin 5 + 1 poin 4
+    expect(submitted.totalScore).toBe(140 + 175 + 224);
+    expect(submitted.passingGradeCheck.isPassedPg).toBe(true);
+    expect(submitted.answeredCount).toBe(109);
+
+    // Submit ulang harus ditolak secara idempoten
+    await expect(
+      submitExamService({ attemptId: started.attemptId })
+    ).rejects.toBeInstanceOf(DomainApiError);
+
+    // Cek Dashboard Analisa
+    const analytics = await getAnalyticsService(started.attemptId, 'ALL');
+    expect(analytics.timeStats.idealSecPerQuestion).toBe(54.5);
+    expect(analytics.timeStats.slowestQuestions[0]?.questionNumber).toBe(11);
+    expect(analytics.timeStats.slowestQuestions[0]?.timeSpentSec).toBe(185);
+    expect(analytics.ranking3x.length).toBeGreaterThanOrEqual(1);
+    expect(analytics.ranking3x[0]?.skbSlotCapacity).toBe(
+      analytics.ranking3x[0]!.quota * 3
+    );
+    expect(analytics.ranking3x[0]?.within3xSkbQuota).toBe(true);
+
+    // Cek urutan opsi TKP pada pembahasan (harus 5 -> 1)
+    const tkpReview = analytics.answers.find((a) => a.category === 'TKP')!;
+    expect(tkpReview.options.map((o) => o.scoreWeight)).toEqual([5, 4, 3, 2, 1]);
+
+    // Cek filter WRONG, UNANSWERED, dan TKP_BELOW_5
+    const wrongOnly = await getAnalyticsService(started.attemptId, 'WRONG');
+    expect(wrongOnly.answers.some((a) => a.questionNumber === 1)).toBe(true);
+
+    const unansweredOnly = await getAnalyticsService(
+      started.attemptId,
+      'UNANSWERED'
+    );
+    expect(unansweredOnly.answers).toHaveLength(1);
+    expect(unansweredOnly.answers[0]?.questionNumber).toBe(2);
+
+    const tkpBelow5 = await getAnalyticsService(
+      started.attemptId,
+      'TKP_BELOW_5'
+    );
+    expect(tkpBelow5.answers.some((a) => a.questionNumber === 66)).toBe(true);
+  });
+
+  it('Epic 5: filter formasi multi-kriteria dan batas maksimal pin 1 utama + 2 pembanding', async () => {
+    const res = await getFormationsService({
+      edu: 'D4_S1',
+      major: 'Teknik Informatika',
+      institution: 'Kementerian',
+    });
+
+    expect(res.items.length).toBeGreaterThanOrEqual(2);
+    expect(
+      res.items.every(
+        (f) =>
+          f.educationLevel === 'D4_S1' &&
+          f.institutionName.toLowerCase().includes('kementerian')
+      )
+    ).toBe(true);
+
+    // User demo sudah punya 2 pin awal; tambah pin ke-3 berhasil, ke-4 ditolak
+    const thirdId = SEED_FORMATIONS[3]!.id;
+    const fourthId = SEED_FORMATIONS[4]!.id;
+
+    const afterThird = await pinFormationService({
+      userId: DEMO_USER_ID,
+      formationId: thirdId,
+      isPrimary: false,
+    });
+    expect(afterThird.pinned).toHaveLength(3);
+
+    await expect(
+      pinFormationService({
+        userId: DEMO_USER_ID,
+        formationId: fourthId,
+        isPrimary: false,
+      })
+    ).rejects.toMatchObject({
+      code: 'PIN_LIMIT_REACHED',
+      statusCode: 409,
+    });
+
+    const afterUnpin = await unpinFormationService(thirdId, DEMO_USER_ID);
+    expect(afterUnpin.pinned).toHaveLength(2);
+  });
+
+  it('Handler HTTP Vercel mengembalikan header Cache-Control dan status yang tepat', async () => {
+    const makeMockRes = () => {
+      const headers = new Map<string, string | string[]>();
+      let status = 200;
+      let jsonPayload: unknown;
+      const res = {
+        setHeader(k: string, v: string | string[]) {
+          headers.set(k.toLowerCase(), v);
+          return res;
+        },
+        status(code: number) {
+          status = code;
+          return res;
+        },
+        json(payload: unknown) {
+          jsonPayload = payload;
+          return res;
+        },
+        end() {
+          return res;
+        },
+      };
+      return {
+        res: res as unknown as VercelResponse,
+        getStatus: () => status,
+        getHeader: (k: string) => headers.get(k.toLowerCase()),
+        getJson: () => jsonPayload,
+      };
+    };
+
+    const formRes = makeMockRes();
+    await formationsHandler(
+      {
+        method: 'GET',
+        query: { edu: 'D4_S1', major: 'Teknik Informatika' },
+      } as unknown as VercelRequest,
+      formRes.res
+    );
+    expect(formRes.getStatus()).toBe(200);
+    expect(formRes.getHeader('cache-control')).toContain('s-maxage=3600');
+
+    const startRes = makeMockRes();
+    await examStartHandler(
+      {
+        method: 'POST',
+        body: { packageId: DEFAULT_MANDIRI_PACKAGE_ID },
+        query: {},
+      } as unknown as VercelRequest,
+      startRes.res
+    );
+    expect(startRes.getStatus()).toBe(200);
+    expect(startRes.getHeader('cache-control')).toContain('no-store');
+  });
+
+  it('Distribusi adil & acak 760 soal TWK Google Drive ke seluruh 22 paket Tryout tanpa duplikasi lintas paket', () => {
+    expect(SEED_PACKAGES).toHaveLength(22);
+    const questionMap = new Map(ALL_SEED_QUESTIONS.map((q) => [q.id, q]));
+    const globalTwkIds = new Set<string>();
+
+    for (const pkg of SEED_PACKAGES) {
+      expect(pkg.questionRefs).toHaveLength(110);
+      const twkQuestions = pkg.questionRefs
+        .map((r) => questionMap.get(r.questionId)!)
+        .filter((q) => q.category === 'TWK');
+
+      expect(twkQuestions).toHaveLength(30);
+
+      const topicCounts = new Map<string, number>();
+      for (const q of twkQuestions) {
+        expect(globalTwkIds.has(q.id)).toBe(false);
+        globalTwkIds.add(q.id);
+        topicCounts.set(q.topicSlug, (topicCounts.get(q.topicSlug) ?? 0) + 1);
+      }
+
+      // Setiap paket wajib memuat proporsi adil ke-8 topik TWK
+      expect(topicCounts.size).toBe(8);
+      expect(topicCounts.get('twk-bela-negara')).toBe(6);
+      expect(topicCounts.get('twk-empat-konsensus')).toBe(6);
+      expect(topicCounts.get('twk-integritas')).toBe(5);
+      expect(topicCounts.get('twk-nasionalisme')).toBe(4);
+      expect(topicCounts.get('twk-bahasa-indonesia')).toBe(4);
+      expect(topicCounts.get('twk-uud-1945-amandemen')).toBe(3);
+      expect(topicCounts.get('twk-tata-negara-hubungan-internasional')).toBe(1);
+      expect(topicCounts.get('twk-checks-and-balances')).toBe(1);
+
+      // Pastikan urutan topik diacak (tidak mengelompok bertumpuk di awal)
+      const firstSixTopics = new Set(
+        twkQuestions.slice(0, 6).map((q) => q.topicSlug)
+      );
+      expect(firstSixTopics.size).toBeGreaterThanOrEqual(3);
+    }
+
+    expect(globalTwkIds.size).toBe(660);
+  });
+
+  it('Distribusi adil & acak 440 soal TKP Google Drive ke seluruh 22 paket Tryout lengkap dengan jawaban dan pembahasan', () => {
+    expect(SEED_PACKAGES).toHaveLength(22);
+    const questionMap = new Map(ALL_SEED_QUESTIONS.map((q) => [q.id, q]));
+    const firstNinePkgTkpIds = new Set<string>();
+    const allUsedTkpIds = new Set<string>();
+
+    for (let pkgIdx = 0; pkgIdx < SEED_PACKAGES.length; pkgIdx++) {
+      const pkg = SEED_PACKAGES[pkgIdx]!;
+      const tkpQuestions = pkg.questionRefs
+        .map((r) => questionMap.get(r.questionId)!)
+        .filter((q) => q.category === 'TKP');
+
+      expect(tkpQuestions).toHaveLength(45);
+
+      const pkgTkpIds = new Set<string>();
+      const topicCounts = new Map<string, number>();
+
+      for (const q of tkpQuestions) {
+        expect(q.id.startsWith('019488a0-d401-')).toBe(true);
+        expect(q.options.map((o) => o.scoreWeight).slice().sort((a, b) => a - b)).toEqual([
+          1, 2, 3, 4, 5,
+        ]);
+        expect(q.options.every((o) => (o.rationale ?? '').trim().length > 4)).toBe(true);
+        expect(q.explanationMarkdown.trim().length).toBeGreaterThan(30);
+
+        expect(pkgTkpIds.has(q.id)).toBe(false);
+        pkgTkpIds.add(q.id);
+        allUsedTkpIds.add(q.id);
+        if (pkgIdx < 9) {
+          expect(firstNinePkgTkpIds.has(q.id)).toBe(false);
+          firstNinePkgTkpIds.add(q.id);
+        }
+
+        topicCounts.set(q.topicSlug, (topicCounts.get(q.topicSlug) ?? 0) + 1);
+      }
+
+      // Setiap paket memuat seluruh 6 aspek TKP secara adil (7 atau 8 soal per aspek = 45)
+      expect(topicCounts.size).toBe(6);
+      expect(topicCounts.get('tkp-pelayanan-publik')).toBe(8);
+      expect(topicCounts.get('tkp-profesionalisme')).toBe(8);
+      expect(Array.from(topicCounts.values()).sort((a, b) => a - b)).toEqual([
+        7, 7, 7, 8, 8, 8,
+      ]);
+
+      // Urutan aspek diacak di dalam setiap paket (tidak mengelompok bertumpuk)
+      const firstEightTopics = new Set(
+        tkpQuestions.slice(0, 8).map((q) => q.topicSlug)
+      );
+      expect(firstEightTopics.size).toBeGreaterThanOrEqual(4);
+    }
+
+    // Bundling 3 + Bundling 6 (Part 1–9) = 405 slot unik tanpa duplikasi lintas paket
+    expect(firstNinePkgTkpIds.size).toBe(405);
+    // Seluruh 440 soal TKP Drive terpakai merata di seluruh seri Tryout
+    expect(allUsedTkpIds.size).toBe(440);
+  });
+
+  it('Distribusi adil & acak 770 soal TIU Google Drive ke seluruh 22 paket Tryout tanpa placeholder simulasi dan lengkap gambar Figural', () => {
+    expect(SEED_PACKAGES).toHaveLength(22);
+    const questionMap = new Map(ALL_SEED_QUESTIONS.map((q) => [q.id, q]));
+    const globalTiuIds = new Set<string>();
+    let figuralTotal = 0;
+
+    for (const pkg of SEED_PACKAGES) {
+      expect(pkg.questionRefs).toHaveLength(110);
+
+      // Pastikan TIDAK ADA satupun soal simulasi buatan di paket Tryout manapun
+      for (const ref of pkg.questionRefs) {
+        const q = questionMap.get(ref.questionId)!;
+        expect(q).toBeDefined();
+        expect(q.questionText).not.toMatch(/Soal Simulasi/i);
+        expect(q.explanationMarkdown).not.toMatch(/Pembahasan resmi untuk nomor/i);
+        expect(q.options.every((o) => !/Pilihan [A-E] untuk soal latihan/i.test(o.optionText))).toBe(true);
+      }
+
+      const tiuQuestions = pkg.questionRefs
+        .map((r) => questionMap.get(r.questionId)!)
+        .filter((q) => q.category === 'TIU');
+
+      expect(tiuQuestions).toHaveLength(35);
+
+      const topicCounts = new Map<string, number>();
+      let verbalCount = 0;
+      let numerikCount = 0;
+      let figuralCount = 0;
+
+      for (const q of tiuQuestions) {
+        expect(q.id.startsWith('019488a0-d301-')).toBe(true);
+        expect(globalTiuIds.has(q.id)).toBe(false);
+        globalTiuIds.add(q.id);
+
+        expect(q.options).toHaveLength(5);
+        expect(q.options.map((o) => o.optionKey)).toEqual(['A', 'B', 'C', 'D', 'E']);
+        expect(q.options.filter((o) => o.isCorrect && o.scoreWeight === 5)).toHaveLength(1);
+        expect(q.options.filter((o) => !o.isCorrect && o.scoreWeight === 0)).toHaveLength(4);
+        expect(q.explanationMarkdown.trim().length).toBeGreaterThan(15);
+
+        topicCounts.set(q.topicSlug, (topicCounts.get(q.topicSlug) ?? 0) + 1);
+        if (q.topicSlug.startsWith('tiu-verbal-')) verbalCount++;
+        else if (q.topicSlug.startsWith('tiu-numerik-')) numerikCount++;
+        else if (q.topicSlug.startsWith('tiu-figural-')) {
+          figuralCount++;
+          figuralTotal++;
+          expect(q.imageUrl).toBeTruthy();
+        }
+      }
+
+      expect(verbalCount).toBe(10);
+      expect(numerikCount).toBe(18);
+      expect(figuralCount).toBe(7);
+
+      expect(topicCounts.get('tiu-verbal-silogisme')).toBe(4);
+      expect(topicCounts.get('tiu-verbal-analitis')).toBe(3);
+      expect(topicCounts.get('tiu-verbal-induktif')).toBe(3);
+      expect(topicCounts.get('tiu-numerik-berhitung-deret')).toBe(5);
+      expect(topicCounts.get('tiu-numerik-hitung-cepat')).toBe(3);
+      expect(topicCounts.get('tiu-numerik-taksiran')).toBe(3);
+      expect(topicCounts.get('tiu-numerik-perbandingan')).toBe(3);
+      expect(topicCounts.get('tiu-numerik-kecukupan-data')).toBe(2);
+      expect(topicCounts.get('tiu-numerik-soal-cerita')).toBe(2);
+
+      const firstNineTopics = new Set(tiuQuestions.slice(0, 9).map((q) => q.topicSlug));
+      expect(firstNineTopics.size).toBeGreaterThanOrEqual(4);
+    }
+
+    expect(globalTiuIds.size).toBe(770);
+    expect(figuralTotal).toBe(154);
+  });
+});

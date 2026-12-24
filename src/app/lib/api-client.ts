@@ -1,0 +1,1389 @@
+import {
+  buildAnalyticsPayload,
+  evaluatePassingGrade,
+  gradeExamAnswers,
+  NETWORK_GRACE_MS,
+} from "@api/_lib/scoring";
+import { sanitizeQuestions } from "@/app/lib/exam-helpers";
+import {
+  ALL_DRILLING_QUESTIONS,
+  ALL_SEED_QUESTIONS,
+  DEFAULT_AKBAR_PACKAGE_ID,
+  DEFAULT_MANDIRI_PACKAGE_ID,
+  getDefaultTrackLabel,
+  SEED_FORMATIONS,
+  SEED_MATERIALS,
+  SEED_PACKAGES,
+  SEED_PINNED_FORMATIONS,
+  SEED_RANKING_SNAPSHOTS,
+  SEED_REGULATIONS,
+  SEED_TOPICS,
+  SEED_TRYOUT_BUNDLES,
+  SEED_USERS,
+  type TryoutBundleSeries,
+} from "@/data/seed-data";
+import type {
+  AnalyticsResponse,
+  AnswerReviewFilter,
+  FormationsQueryParams,
+  FormationsResponse,
+  PinFormationRequest,
+  PinFormationResponse,
+  RegulationsResponse,
+  StartExamRequest,
+  StartExamResponse,
+  SubmitExamRequest,
+  SubmitExamResponse,
+  SyncAnswerRequest,
+  SyncAnswerResponse,
+  UpdateProfileTrackRequest,
+  UpdateProfileTrackResponse,
+} from "@/types/api";
+import type {
+  ApplicantTrack,
+  BundleSeriesId,
+  DraftAnswer,
+  ExamAttemptRecord,
+  ExamPackageRecord,
+  FormationRecord,
+  GradedAnswerRecord,
+  LearningMaterialRecord,
+  LearningTopicRecord,
+  OptionKey,
+  PinnedFormationRecord,
+  QuestionRecord,
+  TestCategory,
+  TryoutMode,
+  UserProfileRecord,
+} from "@/types/domain";
+
+const LOCAL_DB_KEY = "sahabat_cpns_local_db_v6";
+export const DEMO_ANALYTICS_ATTEMPT_ID = "attempt-baseline-2026";
+
+export interface MaterialsResponse {
+  topics: LearningTopicRecord[];
+  materials: LearningMaterialRecord[];
+}
+
+export interface LocalAttemptSummary {
+  id: string;
+  packageId: string;
+  packageTitle: string;
+  mode: TryoutMode;
+  bundleId: BundleSeriesId | null;
+  partNumber: number | null;
+  status: ExamAttemptRecord["status"];
+  appliedTrack: ApplicantTrack;
+  durationMinutes: number;
+  scoreTwk: number;
+  scoreTiu: number;
+  scoreTkp: number;
+  totalScore: number;
+  isPassedTwk: boolean;
+  isPassedTiu: boolean;
+  isPassedTkp: boolean;
+  isPassedPg: boolean;
+  answeredCount: number;
+  totalTimeSpentSec: number;
+  submittedAt: string | null;
+  startedAt: string;
+}
+
+export type LearningAnalyticsFilter = "ALL" | BundleSeriesId;
+
+export interface SubtestPerformanceSummary {
+  category: TestCategory;
+  name: string;
+  accuracyPercent: number;
+  inaccuracyPercent: number;
+  correctCount: number;
+  totalQuestions: number;
+  averageScore: number;
+  maxSubtestScore: number;
+  passingGrade: number | null;
+  sessionCount: number;
+}
+
+export interface LearningAnalyticsOverview {
+  filter: LearningAnalyticsFilter;
+  totalPackagesInScope: number;
+  completedPackagesCount: number;
+  completedSessionsCount: number;
+  lastWorkedAt: string | null;
+  highestScore: number;
+  averageScore: number;
+  trendDeltaPercent: number | null;
+  overallAccuracyPercent: number;
+  totalQuestionsInSessions: number;
+  answeredQuestionsCount: number;
+  unansweredQuestionsCount: number;
+  correctQuestionsCount: number;
+  wrongQuestionsCount: number;
+  totalStudyTimeSec: number;
+  strongestSubtest: SubtestPerformanceSummary | null;
+  weakestSubtest: SubtestPerformanceSummary | null;
+  subtests: SubtestPerformanceSummary[];
+  trendPoints: Array<{
+    attemptId: string;
+    dateLabel: string;
+    shortTitle: string;
+    totalScore: number;
+    isHighest: boolean;
+  }>;
+  recentSessions: Array<{
+    attemptId: string;
+    packageId: string;
+    packageTitle: string;
+    submittedAt: string;
+    totalQuestions: number;
+    totalScore: number;
+    accuracyPercent: number;
+    timeSpentMinutes: number;
+    isPassedPg: boolean;
+  }>;
+}
+
+interface LocalDbState {
+  user: UserProfileRecord;
+  attempts: ExamAttemptRecord[];
+  answersByAttemptId: Record<string, GradedAnswerRecord[]>;
+  draftsByAttemptId: Record<string, Record<string, DraftAnswer>>;
+  pinnedFormations: PinnedFormationRecord[];
+}
+
+function resolveOrderedQuestions(
+  packageId: string
+): Array<{ questionNumber: number; question: QuestionRecord }> {
+  const pkg = SEED_PACKAGES.find((p) => p.id === packageId) ?? SEED_PACKAGES[0]!;
+  const byId = new Map(ALL_SEED_QUESTIONS.map((q) => [q.id, q]));
+  return pkg.questionRefs
+    .map((ref) => {
+      const q = byId.get(ref.questionId);
+      return q ? { questionNumber: ref.questionNumber, question: q } : null;
+    })
+    .filter(
+      (
+        item
+      ): item is { questionNumber: number; question: QuestionRecord } =>
+        item !== null
+    );
+}
+
+function buildBaselineSeedAttempt(user: UserProfileRecord): {
+  attempt: ExamAttemptRecord;
+  answers: GradedAnswerRecord[];
+} {
+  const orderedQuestions = resolveOrderedQuestions(DEFAULT_MANDIRI_PACKAGE_ID);
+  const reg =
+    SEED_REGULATIONS.find((r) => r.track === user.selectedTrack) ??
+    SEED_REGULATIONS[0]!;
+
+  const optionCycle: OptionKey[] = ["A", "B", "C", "D", "E"];
+  const drafts: DraftAnswer[] = [];
+  const nowIso = new Date().toISOString();
+
+  orderedQuestions.forEach(({ questionNumber, question }, idx) => {
+    const topicMod = idx % 7;
+    let selectedOption: OptionKey | null = null;
+    let isDoubtful = false;
+    let timeSpentSec = 42 + ((idx * 17) % 38);
+
+    // Deliberately include 5 slow questions so Top 5 Time Breakdown is rich & informative
+    if (idx === 14) timeSpentSec = 148;
+    else if (idx === 33) timeSpentSec = 132;
+    else if (idx === 44) timeSpentSec = 124;
+    else if (idx === 58) timeSpentSec = 112;
+    else if (idx === 81) timeSpentSec = 98;
+
+    // Leave 4 items unanswered for filter coverage
+    if (idx === 22 || idx === 52 || idx === 63 || idx === 97) {
+      selectedOption = null;
+    } else if (question.category === "TKP") {
+      const sortedOpts = [...question.options].sort(
+        (a, b) => b.scoreWeight - a.scoreWeight
+      );
+      if (topicMod <= 3) {
+        selectedOption = sortedOpts[0]?.optionKey ?? "A";
+      } else {
+        selectedOption =
+          sortedOpts[idx % 3 === 0 ? 2 : 1]?.optionKey ?? "B";
+      }
+      isDoubtful = idx === 72 || idx === 94;
+    } else {
+      const isWeakTopic =
+        question.topicSlug.includes("integritas") ||
+        question.topicSlug.includes("silogisme") ||
+        question.topicSlug.includes("figural");
+      const shouldCorrect = isWeakTopic ? idx % 2 === 0 : topicMod !== 0;
+
+      const correctOpt = question.options.find((opt) => opt.isCorrect);
+      if (shouldCorrect && correctOpt) {
+        selectedOption = correctOpt.optionKey;
+      } else {
+        const wrongOpt =
+          question.options.find((opt) => !opt.isCorrect) ?? question.options[0];
+        selectedOption =
+          wrongOpt?.optionKey ?? optionCycle[idx % optionCycle.length]!;
+        isDoubtful = idx % 9 === 0;
+      }
+    }
+
+    drafts.push({
+      questionId: question.id,
+      questionNumber,
+      option: selectedOption,
+      isDoubtful,
+      timeSpentSec,
+      updatedAt: nowIso,
+    });
+  });
+
+  const startedAt = new Date(Date.now() - 108 * 60 * 1000).toISOString();
+  const submittedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const serverEndTime = new Date(
+    new Date(startedAt).getTime() + reg.durationMinutes * 60 * 1000
+  ).toISOString();
+
+  const graded = gradeExamAnswers(orderedQuestions, drafts);
+  const pgResult = evaluatePassingGrade(
+    {
+      scoreTwk: graded.scoreTwk,
+      scoreTiu: graded.scoreTiu,
+      scoreTkp: graded.scoreTkp,
+      totalScore: graded.totalScore,
+    },
+    reg
+  );
+
+  const attempt: ExamAttemptRecord = {
+    id: DEMO_ANALYTICS_ATTEMPT_ID,
+    userId: user.id,
+    packageId: DEFAULT_MANDIRI_PACKAGE_ID,
+    regulationId: reg.id,
+    appliedTrack: user.selectedTrack,
+    status: "SUBMITTED",
+    durationMinutes: reg.durationMinutes,
+    startedAt,
+    serverEndTime,
+    submittedAt,
+    scoreTwk: graded.scoreTwk,
+    scoreTiu: graded.scoreTiu,
+    scoreTkp: graded.scoreTkp,
+    totalScore: graded.totalScore,
+    isPassedTwk: pgResult.isPassedTwk,
+    isPassedTiu: pgResult.isPassedTiu,
+    isPassedTkp: pgResult.isPassedTkp,
+    isPassedPg: pgResult.isPassedPg,
+    answeredCount: graded.answeredCount,
+    totalTimeSpentSec: graded.totalTimeSpentSec,
+  };
+
+  return { attempt, answers: graded.gradedAnswers };
+}
+
+function buildDiagnosticSeedAttempt(params: {
+  user: UserProfileRecord;
+  attemptId: string;
+  packageId: string;
+  daysAgo: number;
+  twkSkipMod: number;
+  tiuSkipMod: number;
+  tkpOptimalCutoff: number;
+}): {
+  attempt: ExamAttemptRecord;
+  answers: GradedAnswerRecord[];
+} {
+  const { user, attemptId, packageId, daysAgo, twkSkipMod, tiuSkipMod, tkpOptimalCutoff } =
+    params;
+  const orderedQuestions = resolveOrderedQuestions(packageId);
+  const reg =
+    SEED_REGULATIONS.find((r) => r.track === user.selectedTrack) ??
+    SEED_REGULATIONS[0]!;
+
+  const optionCycle: OptionKey[] = ["A", "B", "C", "D", "E"];
+  const drafts: DraftAnswer[] = [];
+  const endMs = Date.now() - daysAgo * 24 * 60 * 60 * 1000 - 10 * 60 * 1000;
+  const startMs = endMs - 88 * 60 * 1000;
+  const startedAt = new Date(startMs).toISOString();
+  const submittedAt = new Date(endMs).toISOString();
+  const serverEndTime = new Date(
+    startMs + reg.durationMinutes * 60 * 1000
+  ).toISOString();
+
+  orderedQuestions.forEach(({ questionNumber, question }, idx) => {
+    let selectedOption: OptionKey | null = null;
+    const timeSpentSec = 38 + ((idx * 13) % 34);
+
+    if (idx === 19 || idx === 57 || idx === 99) {
+      selectedOption = null;
+    } else if (question.category === "TKP") {
+      const sortedOpts = [...question.options].sort(
+        (a, b) => b.scoreWeight - a.scoreWeight
+      );
+      selectedOption =
+        idx % 5 < tkpOptimalCutoff
+          ? (sortedOpts[0]?.optionKey ?? "A")
+          : (sortedOpts[idx % 2 === 0 ? 1 : 2]?.optionKey ?? "B");
+    } else if (question.category === "TWK") {
+      const shouldCorrect = idx % twkSkipMod !== 0;
+      selectedOption = shouldCorrect
+        ? (question.options.find((opt) => opt.isCorrect)?.optionKey ?? "A")
+        : (question.options.find((opt) => !opt.isCorrect)?.optionKey ??
+          optionCycle[idx % optionCycle.length]!);
+    } else {
+      const shouldCorrect = idx % tiuSkipMod !== 0;
+      selectedOption = shouldCorrect
+        ? (question.options.find((opt) => opt.isCorrect)?.optionKey ?? "A")
+        : (question.options.find((opt) => !opt.isCorrect)?.optionKey ??
+          optionCycle[idx % optionCycle.length]!);
+    }
+
+    drafts.push({
+      questionId: question.id,
+      questionNumber,
+      option: selectedOption,
+      isDoubtful: false,
+      timeSpentSec,
+      updatedAt: submittedAt,
+    });
+  });
+
+  const graded = gradeExamAnswers(orderedQuestions, drafts);
+  const pgResult = evaluatePassingGrade(
+    {
+      scoreTwk: graded.scoreTwk,
+      scoreTiu: graded.scoreTiu,
+      scoreTkp: graded.scoreTkp,
+      totalScore: graded.totalScore,
+    },
+    reg
+  );
+
+  return {
+    attempt: {
+      id: attemptId,
+      userId: user.id,
+      packageId,
+      regulationId: reg.id,
+      appliedTrack: user.selectedTrack,
+      status: "SUBMITTED",
+      durationMinutes: reg.durationMinutes,
+      startedAt,
+      serverEndTime,
+      submittedAt,
+      scoreTwk: graded.scoreTwk,
+      scoreTiu: graded.scoreTiu,
+      scoreTkp: graded.scoreTkp,
+      totalScore: graded.totalScore,
+      isPassedTwk: pgResult.isPassedTwk,
+      isPassedTiu: pgResult.isPassedTiu,
+      isPassedTkp: pgResult.isPassedTkp,
+      isPassedPg: pgResult.isPassedPg,
+      answeredCount: graded.answeredCount,
+      totalTimeSpentSec: graded.totalTimeSpentSec,
+    },
+    answers: graded.gradedAnswers,
+  };
+}
+
+function createInitialDb(): LocalDbState {
+  const seedUser = structuredClone(SEED_USERS[0]!);
+  const baselinePart1 = buildBaselineSeedAttempt(seedUser);
+  const part2Package = SEED_PACKAGES.find((p) => p.partNumber === 2);
+  const part4Package = SEED_PACKAGES.find((p) => p.partNumber === 4);
+
+  const extraSeeds: Array<{
+    attempt: ExamAttemptRecord;
+    answers: GradedAnswerRecord[];
+  }> = [];
+
+  if (part2Package) {
+    extraSeeds.push(
+      buildDiagnosticSeedAttempt({
+        user: seedUser,
+        attemptId: "attempt-part2-seed-2026",
+        packageId: part2Package.id,
+        daysAgo: 3,
+        twkSkipMod: 3,
+        tiuSkipMod: 3,
+        tkpOptimalCutoff: 2,
+      })
+    );
+  }
+  if (part4Package) {
+    extraSeeds.push(
+      buildDiagnosticSeedAttempt({
+        user: seedUser,
+        attemptId: "attempt-part4-seed-2026",
+        packageId: part4Package.id,
+        daysAgo: 1,
+        twkSkipMod: 4,
+        tiuSkipMod: 4,
+        tkpOptimalCutoff: 3,
+      })
+    );
+  }
+
+  const allSeeds = [...extraSeeds, baselinePart1];
+  const answersByAttemptId: Record<string, GradedAnswerRecord[]> = {};
+  for (const s of allSeeds) {
+    answersByAttemptId[s.attempt.id] = s.answers;
+  }
+
+  return {
+    user: seedUser,
+    attempts: allSeeds.map((s) => s.attempt),
+    answersByAttemptId,
+    draftsByAttemptId: {},
+    pinnedFormations: structuredClone(SEED_PINNED_FORMATIONS),
+  };
+}
+
+function loadLocalDb(): LocalDbState {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DB_KEY);
+    if (!raw) {
+      const fresh = createInitialDb();
+      saveLocalDb(fresh);
+      return fresh;
+    }
+    const parsed = JSON.parse(raw) as Partial<LocalDbState>;
+    if (!parsed.user || !Array.isArray(parsed.attempts)) {
+      const fresh = createInitialDb();
+      saveLocalDb(fresh);
+      return fresh;
+    }
+    return {
+      user: parsed.user,
+      attempts: parsed.attempts,
+      answersByAttemptId: parsed.answersByAttemptId ?? {},
+      draftsByAttemptId: parsed.draftsByAttemptId ?? {},
+      pinnedFormations: Array.isArray(parsed.pinnedFormations)
+        ? parsed.pinnedFormations
+        : structuredClone(SEED_PINNED_FORMATIONS),
+    };
+  } catch {
+    return createInitialDb();
+  }
+}
+
+function saveLocalDb(db: LocalDbState) {
+  try {
+    window.localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(db));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function tryApiFetch<T>(
+  input: string,
+  init?: RequestInit
+): Promise<T | null> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 1400);
+    const res = await fetch(input, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+    window.clearTimeout(timer);
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("application/json")) {
+      return null;
+    }
+    if (!res.ok) {
+      return null;
+    }
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchRegulations(): Promise<RegulationsResponse> {
+  const remote = await tryApiFetch<RegulationsResponse>("/api/regulations");
+  if (remote) return remote;
+  return {
+    fiscalYear: 2026,
+    regulations: SEED_REGULATIONS,
+  };
+}
+
+export async function fetchProfile(): Promise<
+  UserProfileRecord & { activeTrackLabel: string }
+> {
+  const db = loadLocalDb();
+  return {
+    ...db.user,
+    activeTrackLabel: getDefaultTrackLabel(db.user.selectedTrack),
+  };
+}
+
+export async function updateProfileTrack(
+  payload: UpdateProfileTrackRequest
+): Promise<UpdateProfileTrackResponse> {
+  const remote = await tryApiFetch<UpdateProfileTrackResponse>(
+    "/api/profile/track",
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }
+  );
+
+  const db = loadLocalDb();
+  const reg =
+    SEED_REGULATIONS.find((r) => r.track === payload.selectedTrack) ??
+    SEED_REGULATIONS[0]!;
+
+  db.user = {
+    ...db.user,
+    selectedTrack: payload.selectedTrack,
+    educationLevel:
+      payload.educationLevel !== undefined
+        ? payload.educationLevel
+        : db.user.educationLevel,
+    major: payload.major !== undefined ? payload.major : db.user.major,
+    onboardingCompleted: true,
+  };
+  saveLocalDb(db);
+
+  if (remote) return remote;
+
+  return {
+    userId: db.user.id,
+    selectedTrack: db.user.selectedTrack,
+    appliedRegulation: reg,
+    onboardingCompleted: true,
+  };
+}
+
+export async function fetchMaterials(params?: {
+  category?: TestCategory | "ALL";
+  search?: string;
+}): Promise<MaterialsResponse> {
+  const query = new URLSearchParams();
+  if (params?.category && params.category !== "ALL") {
+    query.set("category", params.category);
+  }
+  const qs = query.toString();
+  const remote = await tryApiFetch<MaterialsResponse>(
+    `/api/materials${qs ? `?${qs}` : ""}`
+  );
+
+  const sourceTopics = remote?.topics ?? SEED_TOPICS;
+  const sourceMaterials = remote?.materials ?? SEED_MATERIALS;
+
+  const categoryFilter =
+    params?.category && params.category !== "ALL" ? params.category : null;
+  const searchTerm = params?.search?.trim().toLowerCase() ?? "";
+
+  const filteredTopics = sourceTopics.filter((t) =>
+    categoryFilter ? t.category === categoryFilter : true
+  );
+
+  const filteredMaterials = sourceMaterials.filter((mat) => {
+    if (categoryFilter && mat.category !== categoryFilter) return false;
+    if (searchTerm) {
+      const hay =
+        `${mat.title} ${mat.summary} ${mat.topicSlug} ${mat.cheatsheetMarkdown}`.toLowerCase();
+      if (!hay.includes(searchTerm)) return false;
+    }
+    return true;
+  });
+
+  return {
+    topics: filteredTopics,
+    materials: filteredMaterials,
+  };
+}
+
+export function getMiniQuizQuestionsByTopic(
+  topicSlug: string
+): QuestionRecord[] {
+  const exact = ALL_DRILLING_QUESTIONS.filter((q) => q.topicSlug === topicSlug);
+  if (exact.length > 0) return exact.slice(0, 6);
+  return ALL_DRILLING_QUESTIONS.slice(0, 5);
+}
+
+export async function fetchPackages(): Promise<ExamPackageRecord[]> {
+  return SEED_PACKAGES;
+}
+
+export async function listAttempts(): Promise<LocalAttemptSummary[]> {
+  const db = loadLocalDb();
+  return [...db.attempts]
+    .sort(
+      (a, b) =>
+        new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+    )
+    .map((attempt) => {
+      const pkg = SEED_PACKAGES.find((p) => p.id === attempt.packageId);
+      return {
+        id: attempt.id,
+        packageId: attempt.packageId,
+        packageTitle: pkg?.title ?? "Tryout CAT SKD 2026",
+        mode: pkg?.mode ?? "MANDIRI",
+        bundleId: pkg?.bundleId ?? null,
+        partNumber: pkg?.partNumber ?? null,
+        status: attempt.status,
+        appliedTrack: attempt.appliedTrack,
+        durationMinutes: attempt.durationMinutes,
+        scoreTwk: attempt.scoreTwk,
+        scoreTiu: attempt.scoreTiu,
+        scoreTkp: attempt.scoreTkp,
+        totalScore: attempt.totalScore,
+        isPassedTwk: attempt.isPassedTwk,
+        isPassedTiu: attempt.isPassedTiu,
+        isPassedTkp: attempt.isPassedTkp,
+        isPassedPg: attempt.isPassedPg,
+        answeredCount: attempt.answeredCount,
+        totalTimeSpentSec: attempt.totalTimeSpentSec,
+        submittedAt: attempt.submittedAt,
+        startedAt: attempt.startedAt,
+      };
+    });
+}
+
+export async function startExam(
+  payload: StartExamRequest
+): Promise<StartExamResponse> {
+  const db = loadLocalDb();
+  const pkg =
+    SEED_PACKAGES.find((p) => p.id === payload.packageId) ?? SEED_PACKAGES[0]!;
+  const reg =
+    SEED_REGULATIONS.find((r) => r.track === db.user.selectedTrack) ??
+    SEED_REGULATIONS[0]!;
+
+  const remote = await tryApiFetch<StartExamResponse>("/api/exam/start", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (remote) return remote;
+
+  const orderedQuestions = resolveOrderedQuestions(pkg.id);
+
+  // Resume active in-progress attempt on this package if still valid
+  const existing = db.attempts.find(
+    (a) =>
+      a.packageId === pkg.id &&
+      a.status === "IN_PROGRESS" &&
+      new Date(a.serverEndTime).getTime() > Date.now()
+  );
+
+  if (existing) {
+    const savedMap = db.draftsByAttemptId[existing.id] ?? {};
+    return {
+      attemptId: existing.id,
+      packageId: pkg.id,
+      packageTitle: pkg.title,
+      mode: pkg.mode,
+      status: existing.status,
+      appliedTrack: existing.appliedTrack,
+      durationMinutes: existing.durationMinutes,
+      startedAt: existing.startedAt,
+      serverEndTime: existing.serverEndTime,
+      serverNow: new Date().toISOString(),
+      resumed: true,
+      regulation: {
+        label: reg.label,
+        pgTwk: reg.pgTwk,
+        pgTiu: reg.pgTiu,
+        pgTkp: reg.pgTkp,
+        pgTotalMin: reg.pgTotalMin,
+      },
+      questions: sanitizeQuestions(orderedQuestions),
+      savedAnswers: Object.values(savedMap),
+    };
+  }
+
+  const now = new Date();
+  const serverEndTime = new Date(
+    now.getTime() + reg.durationMinutes * 60 * 1000
+  ).toISOString();
+  const attemptId = `attempt-${Date.now()}`;
+
+  const attempt: ExamAttemptRecord = {
+    id: attemptId,
+    userId: db.user.id,
+    packageId: pkg.id,
+    regulationId: reg.id,
+    appliedTrack: db.user.selectedTrack,
+    status: "IN_PROGRESS",
+    durationMinutes: reg.durationMinutes,
+    startedAt: now.toISOString(),
+    serverEndTime,
+    submittedAt: null,
+    scoreTwk: 0,
+    scoreTiu: 0,
+    scoreTkp: 0,
+    totalScore: 0,
+    isPassedTwk: false,
+    isPassedTiu: false,
+    isPassedTkp: false,
+    isPassedPg: false,
+    answeredCount: 0,
+    totalTimeSpentSec: 0,
+  };
+
+  db.attempts.unshift(attempt);
+  db.draftsByAttemptId[attemptId] = {};
+  saveLocalDb(db);
+
+  return {
+    attemptId,
+    packageId: pkg.id,
+    packageTitle: pkg.title,
+    mode: pkg.mode,
+    status: attempt.status,
+    appliedTrack: attempt.appliedTrack,
+    durationMinutes: attempt.durationMinutes,
+    startedAt: attempt.startedAt,
+    serverEndTime: attempt.serverEndTime,
+    serverNow: now.toISOString(),
+    resumed: false,
+    regulation: {
+      label: reg.label,
+      pgTwk: reg.pgTwk,
+      pgTiu: reg.pgTiu,
+      pgTkp: reg.pgTkp,
+      pgTotalMin: reg.pgTotalMin,
+    },
+    questions: sanitizeQuestions(orderedQuestions),
+    savedAnswers: [],
+  };
+}
+
+export async function syncExamAnswer(
+  payload: SyncAnswerRequest
+): Promise<SyncAnswerResponse> {
+  const db = loadLocalDb();
+  const attemptDrafts = db.draftsByAttemptId[payload.attemptId] ?? {};
+  const syncedAt = new Date().toISOString();
+  attemptDrafts[payload.questionId] = {
+    questionId: payload.questionId,
+    questionNumber: payload.questionNumber ?? 1,
+    option: payload.option,
+    isDoubtful: payload.isDoubtful,
+    timeSpentSec: payload.timeSpentSec,
+    updatedAt: syncedAt,
+  };
+  db.draftsByAttemptId[payload.attemptId] = attemptDrafts;
+  saveLocalDb(db);
+
+  const remote = await tryApiFetch<SyncAnswerResponse>("/api/exam/sync-answer", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (remote) return remote;
+
+  const attempt = db.attempts.find((a) => a.id === payload.attemptId);
+  const serverRemainingSec = attempt
+    ? Math.max(
+        0,
+        Math.round(
+          (new Date(attempt.serverEndTime).getTime() - Date.now()) / 1000
+        )
+      )
+    : 0;
+
+  return {
+    attemptId: payload.attemptId,
+    questionId: payload.questionId,
+    syncedAt,
+    serverRemainingSec,
+    storageBackend: "memory",
+  };
+}
+
+export async function submitExam(
+  payload: SubmitExamRequest
+): Promise<SubmitExamResponse> {
+  const remote = await tryApiFetch<SubmitExamResponse>("/api/exam/submit", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+  const db = loadLocalDb();
+  const attemptIdx = db.attempts.findIndex((a) => a.id === payload.attemptId);
+  const existing = attemptIdx >= 0 ? db.attempts[attemptIdx] : undefined;
+
+  if (existing) {
+    const orderedQuestions = resolveOrderedQuestions(existing.packageId);
+    const numByQId = new Map(
+      orderedQuestions.map((item) => [item.question.id, item.questionNumber])
+    );
+
+    const draftMap = new Map<string, DraftAnswer>(
+      Object.entries(db.draftsByAttemptId[existing.id] ?? {})
+    );
+
+    if (payload.fallbackAnswers) {
+      const nowIso = new Date().toISOString();
+      for (const item of payload.fallbackAnswers) {
+        draftMap.set(item.questionId, {
+          questionId: item.questionId,
+          questionNumber: numByQId.get(item.questionId) ?? 1,
+          option: item.option,
+          isDoubtful: item.isDoubtful,
+          timeSpentSec: item.timeSpentSec,
+          updatedAt: nowIso,
+        });
+      }
+    }
+
+    const reg =
+      SEED_REGULATIONS.find((r) => r.track === existing.appliedTrack) ??
+      SEED_REGULATIONS[0]!;
+
+    const graded = gradeExamAnswers(
+      orderedQuestions,
+      Array.from(draftMap.values())
+    );
+    const pg = evaluatePassingGrade(
+      {
+        scoreTwk: graded.scoreTwk,
+        scoreTiu: graded.scoreTiu,
+        scoreTkp: graded.scoreTkp,
+        totalScore: graded.totalScore,
+      },
+      reg
+    );
+
+    const submittedAt = new Date().toISOString();
+    const expired =
+      Date.now() > new Date(existing.serverEndTime).getTime() + NETWORK_GRACE_MS;
+    const status = expired ? "EXPIRED" : "SUBMITTED";
+
+    const updated: ExamAttemptRecord = {
+      ...existing,
+      status,
+      submittedAt,
+      scoreTwk: graded.scoreTwk,
+      scoreTiu: graded.scoreTiu,
+      scoreTkp: graded.scoreTkp,
+      totalScore: graded.totalScore,
+      isPassedTwk: pg.isPassedTwk,
+      isPassedTiu: pg.isPassedTiu,
+      isPassedTkp: pg.isPassedTkp,
+      isPassedPg: pg.isPassedPg,
+      answeredCount: graded.answeredCount,
+      totalTimeSpentSec: graded.totalTimeSpentSec,
+    };
+
+    db.attempts[attemptIdx] = updated;
+    db.answersByAttemptId[existing.id] = graded.gradedAnswers;
+    saveLocalDb(db);
+
+    if (remote) return remote;
+
+    return {
+      attemptId: updated.id,
+      status: updated.status,
+      submittedAt,
+      appliedTrack: updated.appliedTrack,
+      scoreTwk: updated.scoreTwk,
+      scoreTiu: updated.scoreTiu,
+      scoreTkp: updated.scoreTkp,
+      totalScore: updated.totalScore,
+      maxScores: { twk: 150, tiu: 175, tkp: 225, total: 550 },
+      passingGradeCheck: {
+        pgTwk: reg.pgTwk,
+        pgTiu: reg.pgTiu,
+        pgTkp: reg.pgTkp,
+        pgTotalMin: reg.pgTotalMin,
+        isPassedTwk: pg.isPassedTwk,
+        isPassedTiu: pg.isPassedTiu,
+        isPassedTkp: pg.isPassedTkp,
+        isPassedTotal: pg.isPassedTotal,
+        isPassedPg: pg.isPassedPg,
+      },
+      answeredCount: graded.answeredCount,
+      totalQuestions: orderedQuestions.length,
+      totalTimeSpentSec: graded.totalTimeSpentSec,
+    };
+  }
+
+  if (remote) return remote;
+  throw new Error("Sesi ujian tidak ditemukan.");
+}
+
+export async function fetchAnalytics(
+  attemptId: string,
+  filter: AnswerReviewFilter = "ALL"
+): Promise<AnalyticsResponse> {
+  const remote = await tryApiFetch<AnalyticsResponse>(
+    `/api/analytics/${encodeURIComponent(attemptId)}?filter=${filter}`
+  );
+  if (remote) return remote;
+
+  const db = loadLocalDb();
+  let attempt =
+    db.attempts.find((a) => a.id === attemptId && a.status !== "IN_PROGRESS") ??
+    db.attempts.find((a) => a.status !== "IN_PROGRESS");
+
+  if (!attempt) {
+    const baseline = buildBaselineSeedAttempt(db.user);
+    attempt = baseline.attempt;
+    db.attempts.push(baseline.attempt);
+    db.answersByAttemptId[baseline.attempt.id] = baseline.answers;
+    saveLocalDb(db);
+  }
+
+  const orderedQuestions = resolveOrderedQuestions(attempt.packageId);
+  const questionsById = new Map<string, QuestionRecord>(
+    orderedQuestions.map((item) => [item.question.id, item.question])
+  );
+  const answers = db.answersByAttemptId[attempt.id] ?? [];
+  const pkg =
+    SEED_PACKAGES.find((p) => p.id === attempt.packageId) ?? SEED_PACKAGES[0]!;
+
+  const formationsById = new Map(SEED_FORMATIONS.map((f) => [f.id, f]));
+  const pinnedPairs = db.pinnedFormations
+    .map((pin) => {
+      const formation = formationsById.get(pin.formationId);
+      return formation ? { pin, formation } : null;
+    })
+    .filter(
+      (
+        pair
+      ): pair is { pin: PinnedFormationRecord; formation: FormationRecord } =>
+        pair !== null
+    );
+
+  return buildAnalyticsPayload({
+    attempt,
+    examPackage: pkg,
+    answers,
+    questionsById,
+    pinnedFormations: pinnedPairs,
+    rankingSnapshots: SEED_RANKING_SNAPSHOTS,
+    filter,
+  });
+}
+
+export async function fetchFormations(
+  params: FormationsQueryParams
+): Promise<FormationsResponse> {
+  const query = new URLSearchParams();
+  if (params.edu) query.set("edu", params.edu);
+  if (params.major) query.set("major", params.major);
+  if (params.institution) query.set("institution", params.institution);
+  if (params.institutionType) {
+    query.set("institutionType", params.institutionType);
+  }
+  if (params.type) query.set("type", params.type);
+  if (params.province) query.set("province", params.province);
+  if (params.sortBy) query.set("sortBy", params.sortBy);
+  if (params.page) query.set("page", String(params.page));
+  if (params.limit) query.set("limit", String(params.limit));
+
+  const qs = query.toString();
+  const remote = await tryApiFetch<FormationsResponse>(
+    `/api/formations${qs ? `?${qs}` : ""}`
+  );
+  if (remote) return remote;
+
+  let items = SEED_FORMATIONS.filter((f) => {
+    if (params.edu && f.educationLevel !== params.edu) return false;
+    if (params.institutionType && f.institutionType !== params.institutionType) {
+      return false;
+    }
+    if (params.type && f.needType !== params.type) return false;
+    if (
+      params.province &&
+      !f.province.toLowerCase().includes(params.province.toLowerCase())
+    ) {
+      return false;
+    }
+    if (params.major) {
+      const m = params.major.toLowerCase();
+      if (!f.majors.some((item) => item.toLowerCase().includes(m))) {
+        return false;
+      }
+    }
+    if (params.institution) {
+      const q = params.institution.toLowerCase();
+      const hay =
+        `${f.institutionName} ${f.positionName} ${f.workUnit} ${f.placementLocation} ${f.majors.join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  items = [...items].sort((a, b) => {
+    if (params.sortBy === "quota_desc") return b.quota - a.quota;
+    if (params.sortBy === "salary_desc") return b.salaryMax - a.salaryMax;
+    if (params.sortBy === "tightening_desc") {
+      return b.tighteningRatio - a.tighteningRatio;
+    }
+    return a.tighteningRatio - b.tighteningRatio;
+  });
+
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 20;
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+
+  return {
+    items: items.slice((page - 1) * limit, page * limit),
+    pagination: {
+      page,
+      limit,
+      totalItems,
+      totalPages,
+    },
+  };
+}
+
+export async function fetchPinnedFormations(): Promise<PinFormationResponse> {
+  const db = loadLocalDb();
+  const byId = new Map(SEED_FORMATIONS.map((f) => [f.id, f]));
+  const pinned = db.pinnedFormations
+    .slice()
+    .sort((a, b) => a.slotOrder - b.slotOrder)
+    .map((p) => {
+      const formation = byId.get(p.formationId);
+      return formation
+        ? { slotOrder: p.slotOrder, isPrimary: p.isPrimary, formation }
+        : null;
+    })
+    .filter((x): x is PinFormationResponse["pinned"][number] => x !== null);
+  return { pinned };
+}
+
+export async function pinFormation(
+  payload: PinFormationRequest
+): Promise<PinFormationResponse> {
+  const remote = await tryApiFetch<PinFormationResponse>("/api/formations/pin", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+  const db = loadLocalDb();
+  const isPrimary = payload.isPrimary ?? false;
+
+  // Remove any previous pin for the same formation
+  db.pinnedFormations = db.pinnedFormations.filter(
+    (p) => p.formationId !== payload.formationId
+  );
+
+  if (isPrimary) {
+    // Demote old primary to competitor (keep max 2 competitors)
+    db.pinnedFormations = db.pinnedFormations.map((p) => ({
+      ...p,
+      isPrimary: false,
+    }));
+    while (db.pinnedFormations.length >= 3) {
+      db.pinnedFormations.pop();
+    }
+    db.pinnedFormations.unshift({
+      id: `pin-${Date.now()}`,
+      userId: db.user.id,
+      formationId: payload.formationId,
+      isPrimary: true,
+      slotOrder: 1,
+      createdAt: new Date().toISOString(),
+    });
+  } else {
+    const competitors = db.pinnedFormations.filter((p) => !p.isPrimary);
+    if (competitors.length >= 2) {
+      const oldestCompetitorId = competitors[competitors.length - 1]?.id;
+      db.pinnedFormations = db.pinnedFormations.filter(
+        (p) => p.id !== oldestCompetitorId
+      );
+    }
+    db.pinnedFormations.push({
+      id: `pin-${Date.now()}`,
+      userId: db.user.id,
+      formationId: payload.formationId,
+      isPrimary: false,
+      slotOrder: 2,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  db.pinnedFormations = db.pinnedFormations.slice(0, 3).map((p, index) => ({
+    ...p,
+    isPrimary: index === 0 ? p.isPrimary : false,
+    slotOrder: (index + 1) as 1 | 2 | 3,
+  }));
+
+  saveLocalDb(db);
+
+  if (remote) return remote;
+  return fetchPinnedFormations();
+}
+
+export async function unpinFormation(
+  formationId: string
+): Promise<PinFormationResponse> {
+  const remote = await tryApiFetch<PinFormationResponse>(
+    `/api/formations/pin?formationId=${encodeURIComponent(formationId)}`,
+    { method: "DELETE" }
+  );
+
+  const db = loadLocalDb();
+  db.pinnedFormations = db.pinnedFormations
+    .filter((p) => p.formationId !== formationId)
+    .map((p, index) => ({
+      ...p,
+      slotOrder: (index + 1) as 1 | 2 | 3,
+    }));
+  saveLocalDb(db);
+
+  if (remote) return remote;
+  return fetchPinnedFormations();
+}
+
+export async function fetchLearningAnalytics(
+  filter: LearningAnalyticsFilter = "ALL"
+): Promise<LearningAnalyticsOverview> {
+  const db = loadLocalDb();
+  const packagesInScope =
+    filter === "ALL"
+      ? SEED_PACKAGES
+      : SEED_PACKAGES.filter((p) => p.bundleId === filter);
+  const packageIdSet = new Set(packagesInScope.map((p) => p.id));
+  const packageMap = new Map(SEED_PACKAGES.map((p) => [p.id, p]));
+  const questionById = new Map(ALL_SEED_QUESTIONS.map((q) => [q.id, q]));
+  const reg =
+    SEED_REGULATIONS.find((r) => r.track === db.user.selectedTrack) ??
+    SEED_REGULATIONS[0]!;
+
+  const submittedInScope = db.attempts
+    .filter(
+      (a) =>
+        a.status !== "IN_PROGRESS" &&
+        (filter === "ALL" || packageIdSet.has(a.packageId))
+    )
+    .sort(
+      (a, b) =>
+        new Date(a.submittedAt ?? a.startedAt).getTime() -
+        new Date(b.submittedAt ?? b.startedAt).getTime()
+    );
+
+  const completedPackageIds = new Set(submittedInScope.map((a) => a.packageId));
+  const completedSessionsCount = submittedInScope.length;
+  const latestAttempt = submittedInScope[submittedInScope.length - 1] ?? null;
+
+  const highestScore =
+    completedSessionsCount > 0
+      ? Math.max(...submittedInScope.map((a) => a.totalScore))
+      : 0;
+  const averageScore =
+    completedSessionsCount > 0
+      ? Math.round(
+          submittedInScope.reduce((acc, a) => acc + a.totalScore, 0) /
+            completedSessionsCount
+        )
+      : 0;
+
+  let trendDeltaPercent: number | null = null;
+  if (completedSessionsCount >= 2) {
+    const prev = submittedInScope[completedSessionsCount - 2]!;
+    const curr = submittedInScope[completedSessionsCount - 1]!;
+    if (prev.totalScore > 0) {
+      trendDeltaPercent = Number(
+        (((curr.totalScore - prev.totalScore) / prev.totalScore) * 100).toFixed(
+          2
+        )
+      );
+    }
+  }
+
+  let totalQuestionsInSessions = 0;
+  let answeredQuestionsCount = 0;
+  let unansweredQuestionsCount = 0;
+  let correctQuestionsCount = 0;
+  let wrongQuestionsCount = 0;
+  let totalStudyTimeSec = 0;
+
+  const subtestAcc: Record<
+    TestCategory,
+    { correct: number; total: number; scoreSum: number; sessions: number }
+  > = {
+    TWK: { correct: 0, total: 0, scoreSum: 0, sessions: completedSessionsCount },
+    TIU: { correct: 0, total: 0, scoreSum: 0, sessions: completedSessionsCount },
+    TKP: { correct: 0, total: 0, scoreSum: 0, sessions: completedSessionsCount },
+  };
+
+  const sessionAccuracyByAttemptId = new Map<string, number>();
+
+  for (const attempt of submittedInScope) {
+    totalStudyTimeSec += attempt.totalTimeSpentSec;
+    subtestAcc.TWK.scoreSum += attempt.scoreTwk;
+    subtestAcc.TIU.scoreSum += attempt.scoreTiu;
+    subtestAcc.TKP.scoreSum += attempt.scoreTkp;
+
+    const answers = db.answersByAttemptId[attempt.id] ?? [];
+    const sessionTotal = answers.length > 0 ? answers.length : 110;
+    totalQuestionsInSessions += sessionTotal;
+
+    let sessionOptimal = 0;
+    for (const ans of answers) {
+      const q = questionById.get(ans.questionId);
+      const cat: TestCategory = q?.category ?? "TWK";
+      subtestAcc[cat].total += 1;
+
+      if (ans.selectedOption === null) {
+        unansweredQuestionsCount += 1;
+        continue;
+      }
+
+      answeredQuestionsCount += 1;
+      const isOptimal =
+        cat === "TKP" ? ans.awardedScore === 5 : Boolean(ans.isCorrect);
+      if (isOptimal) {
+        correctQuestionsCount += 1;
+        subtestAcc[cat].correct += 1;
+        sessionOptimal += 1;
+      } else {
+        wrongQuestionsCount += 1;
+      }
+    }
+
+    sessionAccuracyByAttemptId.set(
+      attempt.id,
+      sessionTotal > 0
+        ? Number(((sessionOptimal / sessionTotal) * 100).toFixed(1))
+        : 0
+    );
+  }
+
+  const overallAccuracyPercent =
+    totalQuestionsInSessions > 0
+      ? Number(
+          ((correctQuestionsCount / totalQuestionsInSessions) * 100).toFixed(2)
+        )
+      : 0;
+
+  const subtestMeta: Record<
+    TestCategory,
+    { name: string; maxSubtestScore: number; passingGrade: number | null }
+  > = {
+    TWK: {
+      name: "Tes Wawasan Kebangsaan",
+      maxSubtestScore: 150,
+      passingGrade: reg.pgTwk,
+    },
+    TIU: {
+      name: "Tes Intelegensi Umum",
+      maxSubtestScore: 175,
+      passingGrade: reg.pgTiu,
+    },
+    TKP: {
+      name: "Tes Karakteristik Pribadi",
+      maxSubtestScore: 225,
+      passingGrade: reg.pgTkp,
+    },
+  };
+
+  const subtests: SubtestPerformanceSummary[] = (
+    ["TKP", "TIU", "TWK"] as TestCategory[]
+  )
+    .map((cat) => {
+      const acc = subtestAcc[cat];
+      const meta = subtestMeta[cat];
+      const accuracyPercent =
+        acc.total > 0 ? Number(((acc.correct / acc.total) * 100).toFixed(1)) : 0;
+      const averageSubtestScore =
+        acc.sessions > 0
+          ? Number((acc.scoreSum / acc.sessions).toFixed(1))
+          : 0;
+      return {
+        category: cat,
+        name: meta.name,
+        accuracyPercent,
+        inaccuracyPercent:
+          acc.total > 0 ? Number((100 - accuracyPercent).toFixed(1)) : 0,
+        correctCount: acc.correct,
+        totalQuestions: acc.total,
+        averageScore: averageSubtestScore,
+        maxSubtestScore: meta.maxSubtestScore,
+        passingGrade: meta.passingGrade,
+        sessionCount: acc.sessions,
+      };
+    })
+    .sort((a, b) => b.accuracyPercent - a.accuracyPercent);
+
+  const strongestSubtest =
+    completedSessionsCount > 0 ? (subtests[0] ?? null) : null;
+  const weakestSubtest =
+    completedSessionsCount > 0 ? (subtests[subtests.length - 1] ?? null) : null;
+
+  const trendPoints = submittedInScope.map((a) => {
+    const pkg = packageMap.get(a.packageId);
+    const dt = new Date(a.submittedAt ?? a.startedAt);
+    const dateLabel = dt.toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "short",
+    });
+    const timeLabel = dt.toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return {
+      attemptId: a.id,
+      dateLabel: `${dateLabel} ${timeLabel}`,
+      shortTitle: pkg?.partNumber
+        ? `Part ${pkg.partNumber}`
+        : (pkg?.code ?? "Tryout"),
+      totalScore: a.totalScore,
+      isHighest: a.totalScore === highestScore && highestScore > 0,
+    };
+  });
+
+  const recentSessions = [...submittedInScope].reverse().map((a) => {
+    const pkg = packageMap.get(a.packageId);
+    return {
+      attemptId: a.id,
+      packageId: a.packageId,
+      packageTitle: pkg?.title ?? "Tryout CAT SKD 2026",
+      submittedAt: a.submittedAt ?? a.startedAt,
+      totalQuestions: pkg?.totalQuestions ?? 110,
+      totalScore: a.totalScore,
+      accuracyPercent: sessionAccuracyByAttemptId.get(a.id) ?? 0,
+      timeSpentMinutes: Math.max(1, Math.round(a.totalTimeSpentSec / 60)),
+      isPassedPg: a.isPassedPg,
+    };
+  });
+
+  return {
+    filter,
+    totalPackagesInScope: packagesInScope.length,
+    completedPackagesCount: completedPackageIds.size,
+    completedSessionsCount,
+    lastWorkedAt: latestAttempt?.submittedAt ?? latestAttempt?.startedAt ?? null,
+    highestScore,
+    averageScore,
+    trendDeltaPercent,
+    overallAccuracyPercent,
+    totalQuestionsInSessions,
+    answeredQuestionsCount,
+    unansweredQuestionsCount,
+    correctQuestionsCount,
+    wrongQuestionsCount,
+    totalStudyTimeSec,
+    strongestSubtest,
+    weakestSubtest,
+    subtests: completedSessionsCount > 0 ? subtests : [],
+    trendPoints,
+    recentSessions,
+  };
+}
+
+export function getTryoutModeLabel(mode: TryoutMode): string {
+  return mode === "AKBAR" ? "Tryout Akbar Nasional" : "Tryout Mandiri";
+}
+
+export function getBundleSeriesLabel(bundleId?: BundleSeriesId | null): string {
+  const found = SEED_TRYOUT_BUNDLES.find((b) => b.id === bundleId);
+  return found?.shortTitle ?? "Tryout SKD 2026";
+}
+
+export { DEFAULT_AKBAR_PACKAGE_ID, DEFAULT_MANDIRI_PACKAGE_ID, SEED_TRYOUT_BUNDLES };
+export type { TryoutBundleSeries };

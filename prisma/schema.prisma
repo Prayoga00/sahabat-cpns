@@ -1,0 +1,444 @@
+// Skema Database PostgreSQL — Sahabat CPNS 2026
+// Didesain sesuai praktik terbaik PostgreSQL/Supabase:
+// - Lowercase snake_case untuk seluruh tabel dan kolom (@map / @@map)
+// - Primary key UUIDv7 terurut waktu (uuid(7)) untuk lokalitas B-Tree & keamanan API
+// - Timestamptz untuk seluruh kolom waktu
+// - Indeks eksplisit pada setiap Foreign Key dan indeks komposit sesuai pola query
+// - Connection pooling via PgBouncer/Supabase Pooler (DATABASE_URL + DIRECT_URL)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum ApplicantTrack {
+  UMUM
+  CUM_LAUDE
+  DIASPORA
+  DISABILITY_GENERAL
+  DISABILITY_NETRA
+  PUTRA_PAPUA_DAERAH_TERTINGGAL
+
+  @@map("applicant_track")
+}
+
+enum TestCategory {
+  TWK
+  TIU
+  TKP
+
+  @@map("test_category")
+}
+
+enum OptionKey {
+  A
+  B
+  C
+  D
+  E
+
+  @@map("option_key")
+}
+
+enum TryoutMode {
+  MANDIRI
+  AKBAR
+
+  @@map("tryout_mode")
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+
+  @@map("attempt_status")
+}
+
+enum EducationLevel {
+  SMA_SMK
+  D3
+  D4_S1
+  S2
+
+  @@map("education_level")
+}
+
+enum InstitutionType {
+  KEMENTERIAN
+  LEMBAGA
+  PEMDA_PROV
+  PEMDA_KAB_KOTA
+
+  @@map("institution_type")
+}
+
+enum FormationNeedType {
+  UMUM
+  CUMLAUDE
+  DIASPORA
+  DISABILITAS
+  PUTRA_PAPUA
+
+  @@map("formation_need_type")
+}
+
+// ============================================================================
+// EPIC 1: REGULASI KELULUSAN & PENGGUNA
+// ============================================================================
+
+model ExamRegulation {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  fiscalYear      Int            @map("fiscal_year")
+  track           ApplicantTrack
+  label           String         @db.Text
+  description     String         @db.Text
+  durationMinutes Int            @default(100) @map("duration_minutes")
+  totalQuestions  Int            @default(110) @map("total_questions")
+  pgTwk           Int?           @map("pg_twk")
+  pgTiu           Int?           @map("pg_tiu")
+  pgTkp           Int?           @map("pg_tkp")
+  pgTotalMin      Int?           @map("pg_total_min")
+  isActive        Boolean        @default(true) @map("is_active")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  examAttempts ExamAttempt[]
+
+  @@unique([fiscalYear, track])
+  @@index([fiscalYear, isActive])
+  @@map("exam_regulations")
+}
+
+model User {
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  email               String          @unique @db.Text
+  fullName            String          @map("full_name") @db.Text
+  avatarUrl           String?         @map("avatar_url") @db.Text
+  authProvider        String          @default("email") @map("auth_provider") @db.Text
+  selectedTrack       ApplicantTrack  @default(UMUM) @map("selected_track")
+  educationLevel      EducationLevel? @map("education_level")
+  major               String?         @db.Text
+  onboardingCompleted Boolean         @default(false) @map("onboarding_completed")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  examAttempts      ExamAttempt[]
+  pinnedFormations  UserPinnedFormation[]
+  materialBookmarks UserMaterialBookmark[]
+  miniQuizAttempts  MiniQuizAttempt[]
+
+  @@index([selectedTrack])
+  @@map("users")
+}
+
+// ============================================================================
+// EPIC 2: KURIKULUM MATERI SKD 2026 & BANK SOAL
+// ============================================================================
+
+model LearningTopic {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  category       TestCategory
+  slug           String       @unique @db.Text
+  name           String       @db.Text
+  parentGroup    String       @map("parent_group") @db.Text
+  description    String       @db.Text
+  sortOrder      Int          @default(0) @map("sort_order")
+  is2026Priority Boolean      @default(false) @map("is_2026_priority")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  materials LearningMaterial[]
+  questions Question[]
+
+  @@index([category, sortOrder])
+  @@map("learning_topics")
+}
+
+model LearningMaterial {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  topicId              String   @map("topic_id") @db.Uuid
+  slug                 String   @unique @db.Text
+  title                String   @db.Text
+  summary              String   @db.Text
+  contentMarkdown      String   @map("content_markdown") @db.Text
+  cheatsheetMarkdown   String   @map("cheatsheet_markdown") @db.Text
+  estimatedReadMinutes Int      @default(10) @map("estimated_read_minutes")
+  sortOrder            Int      @default(0) @map("sort_order")
+  isPublished          Boolean  @default(true) @map("is_published")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  topic            LearningTopic          @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  bookmarks        UserMaterialBookmark[]
+  miniQuizAttempts MiniQuizAttempt[]
+
+  @@index([topicId])
+  @@index([topicId, isPublished, sortOrder])
+  @@map("learning_materials")
+}
+
+model UserMaterialBookmark {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  materialId      String    @map("material_id") @db.Uuid
+  lastCompletedAt DateTime? @map("last_completed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, materialId])
+  @@index([userId])
+  @@index([materialId])
+  @@map("user_material_bookmarks")
+}
+
+model Question {
+  id                  String       @id @default(uuid(7)) @db.Uuid
+  topicId             String       @map("topic_id") @db.Uuid
+  category            TestCategory
+  subTopicTag         String       @map("sub_topic_tag") @db.Text
+  difficulty          Int          @default(2)
+  questionText        String       @map("question_text") @db.Text
+  imageUrl            String?      @map("image_url") @db.Text
+  explanationMarkdown String       @map("explanation_markdown") @db.Text
+  isMiniQuizOnly      Boolean      @default(false) @map("is_mini_quiz_only")
+  isActive            Boolean      @default(true) @map("is_active")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  topic           LearningTopic         @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  options         QuestionOption[]
+  packageItems    ExamPackageQuestion[]
+  attemptAnswers  AttemptAnswer[]
+
+  @@index([topicId])
+  @@index([category, subTopicTag, isActive])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  questionId  String    @map("question_id") @db.Uuid
+  optionKey   OptionKey @map("option_key")
+  optionText  String    @map("option_text") @db.Text
+  imageUrl    String?   @map("image_url") @db.Text
+  isCorrect   Boolean   @default(false) @map("is_correct")
+  scoreWeight Int       @default(0) @map("score_weight")
+  rationale   String?   @db.Text
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, optionKey])
+  @@index([questionId])
+  @@map("question_options")
+}
+
+model MiniQuizAttempt {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  userId                String   @map("user_id") @db.Uuid
+  materialId            String   @map("material_id") @db.Uuid
+  totalQuestions        Int      @map("total_questions")
+  correctOrOptimalCount Int      @map("correct_or_optimal_count")
+  scoreObtained         Int      @map("score_obtained")
+  maxScore              Int      @map("max_score")
+  answersJson           Json     @map("answers_json")
+  completedAt           DateTime @default(now()) @map("completed_at") @db.Timestamptz(6)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([userId, completedAt(sort: Desc)])
+  @@index([materialId])
+  @@map("mini_quiz_attempts")
+}
+
+// ============================================================================
+// EPIC 3 & 4: SIMULASI TRYOUT CAT SKD & ANALISA
+// ============================================================================
+
+model ExamPackage {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  code             String     @unique @db.Text
+  title            String     @db.Text
+  description      String     @db.Text
+  mode             TryoutMode @default(MANDIRI)
+  totalQuestions   Int        @default(110) @map("total_questions")
+  twkCount         Int        @default(30) @map("twk_count")
+  tiuCount         Int        @default(35) @map("tiu_count")
+  tkpCount         Int        @default(45) @map("tkp_count")
+  scheduledStartAt DateTime?  @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt   DateTime?  @map("scheduled_end_at") @db.Timestamptz(6)
+  isPublished      Boolean    @default(true) @map("is_published")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  questions        ExamPackageQuestion[]
+  attempts         ExamAttempt[]
+  rankingSnapshots FormationRankingSnapshot[]
+
+  @@index([mode, isPublished, scheduledStartAt])
+  @@map("exam_packages")
+}
+
+model ExamPackageQuestion {
+  id             String @id @default(uuid(7)) @db.Uuid
+  packageId      String @map("package_id") @db.Uuid
+  questionId     String @map("question_id") @db.Uuid
+  questionNumber Int    @map("question_number")
+
+  examPackage ExamPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  question    Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([packageId, questionNumber])
+  @@unique([packageId, questionId])
+  @@index([packageId])
+  @@index([questionId])
+  @@map("exam_package_questions")
+}
+
+model ExamAttempt {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  userId            String         @map("user_id") @db.Uuid
+  packageId         String         @map("package_id") @db.Uuid
+  regulationId      String         @map("regulation_id") @db.Uuid
+  appliedTrack      ApplicantTrack @map("applied_track")
+  status            AttemptStatus  @default(IN_PROGRESS)
+  durationMinutes   Int            @map("duration_minutes")
+  startedAt         DateTime       @default(now()) @map("started_at") @db.Timestamptz(6)
+  serverEndTime     DateTime       @map("server_end_time") @db.Timestamptz(6)
+  submittedAt       DateTime?      @map("submitted_at") @db.Timestamptz(6)
+  scoreTwk          Int            @default(0) @map("score_twk")
+  scoreTiu          Int            @default(0) @map("score_tiu")
+  scoreTkp          Int            @default(0) @map("score_tkp")
+  totalScore        Int            @default(0) @map("total_score")
+  isPassedTwk       Boolean        @default(false) @map("is_passed_twk")
+  isPassedTiu       Boolean        @default(false) @map("is_passed_tiu")
+  isPassedTkp       Boolean        @default(false) @map("is_passed_tkp")
+  isPassedPg        Boolean        @default(false) @map("is_passed_pg")
+  answeredCount     Int            @default(0) @map("answered_count")
+  totalTimeSpentSec Int            @default(0) @map("total_time_spent_sec")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  examPackage ExamPackage     @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  regulation  ExamRegulation  @relation(fields: [regulationId], references: [id], onDelete: Restrict)
+  answers     AttemptAnswer[]
+
+  @@index([userId, status, startedAt(sort: Desc)])
+  @@index([packageId, status, totalScore(sort: Desc)])
+  @@index([regulationId])
+  @@map("exam_attempts")
+}
+
+model AttemptAnswer {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  attemptId      String     @map("attempt_id") @db.Uuid
+  questionId     String     @map("question_id") @db.Uuid
+  questionNumber Int        @map("question_number")
+  selectedOption OptionKey? @map("selected_option")
+  isDoubtful     Boolean    @default(false) @map("is_doubtful")
+  timeSpentSec   Int        @default(0) @map("time_spent_sec")
+  awardedScore   Int        @default(0) @map("awarded_score")
+  isCorrect      Boolean?   @map("is_correct")
+  lastSyncedAt   DateTime   @default(now()) @map("last_synced_at") @db.Timestamptz(6)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId, questionNumber])
+  @@index([questionId])
+  @@map("attempt_answers")
+}
+
+// ============================================================================
+// EPIC 5: DIREKTORI FORMASI CPNS 2026 & SIMULASI PELUANG 3X SKB
+// ============================================================================
+
+model Formation {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  fiscalYear          Int               @default(2026) @map("fiscal_year")
+  institutionCode     String            @map("institution_code") @db.Text
+  institutionName     String            @map("institution_name") @db.Text
+  institutionType     InstitutionType   @map("institution_type")
+  workUnit            String            @map("work_unit") @db.Text
+  positionName        String            @map("position_name") @db.Text
+  educationLevel      EducationLevel    @map("education_level")
+  majors              String[]          @db.Text
+  needType            FormationNeedType @default(UMUM) @map("need_type")
+  placementLocation   String            @map("placement_location") @db.Text
+  province            String            @db.Text
+  quota               Int
+  estimatedApplicants Int               @default(0) @map("estimated_applicants")
+  tighteningRatio     Decimal           @default(0) @map("tightening_ratio") @db.Decimal(8, 2)
+  salaryMin           Int               @map("salary_min")
+  salaryMax           Int               @map("salary_max")
+  jobDescription      String            @map("job_description") @db.Text
+  specialRequirements String[]          @map("special_requirements") @db.Text
+  maxAgeYears         Int?              @map("max_age_years")
+  requiresStr         Boolean           @default(false) @map("requires_str")
+  englishCertMin      String?           @map("english_cert_min") @db.Text
+  isActive            Boolean           @default(true) @map("is_active")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  pinnedByUsers    UserPinnedFormation[]
+  rankingSnapshots FormationRankingSnapshot[]
+
+  @@index([fiscalYear, isActive, educationLevel, institutionType, needType])
+  @@index([tighteningRatio(sort: Desc)])
+  @@index([province])
+  @@map("formations")
+}
+
+model UserPinnedFormation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  formationId String   @map("formation_id") @db.Uuid
+  isPrimary   Boolean  @default(false) @map("is_primary")
+  slotOrder   Int      @map("slot_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  formation Formation @relation(fields: [formationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, formationId])
+  @@unique([userId, slotOrder])
+  @@index([userId])
+  @@index([formationId])
+  @@map("user_pinned_formations")
+}
+
+model FormationRankingSnapshot {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  packageId        String   @map("package_id") @db.Uuid
+  formationId      String   @map("formation_id") @db.Uuid
+  participantCount Int      @default(0) @map("participant_count")
+  skbCutoffRank    Int      @map("skb_cutoff_rank")
+  skbCutoffScore   Int      @default(0) @map("skb_cutoff_score")
+  medianScore      Int      @default(0) @map("median_score")
+  p90Score         Int      @default(0) @map("p90_score")
+  computedAt       DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  examPackage ExamPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  formation   Formation   @relation(fields: [formationId], references: [id], onDelete: Cascade)
+
+  @@unique([packageId, formationId])
+  @@index([packageId])
+  @@index([formationId])
+  @@map("formation_ranking_snapshots")
+}

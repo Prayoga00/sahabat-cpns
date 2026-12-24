@@ -7,7 +7,8 @@
 // - Connection pooling via PgBouncer/Supabase Pooler (DATABASE_URL + DIRECT_URL)
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
@@ -136,6 +137,7 @@ model User {
   pinnedFormations  UserPinnedFormation[]
   materialBookmarks UserMaterialBookmark[]
   miniQuizAttempts  MiniQuizAttempt[]
+  drillingSessions  DrillingSession[]
 
   @@index([selectedTrack])
   @@map("users")
@@ -221,6 +223,7 @@ model Question {
   options         QuestionOption[]
   packageItems    ExamPackageQuestion[]
   attemptAnswers  AttemptAnswer[]
+  draftAnswers    ExamDraftAnswer[]
 
   @@index([topicId])
   @@index([category, subTopicTag, isActive])
@@ -273,6 +276,8 @@ model ExamPackage {
   title            String     @db.Text
   description      String     @db.Text
   mode             TryoutMode @default(MANDIRI)
+  bundleId         String?    @map("bundle_id") @db.Text
+  partNumber       Int?       @map("part_number")
   totalQuestions   Int        @default(110) @map("total_questions")
   twkCount         Int        @default(30) @map("twk_count")
   tiuCount         Int        @default(35) @map("tiu_count")
@@ -288,6 +293,7 @@ model ExamPackage {
   rankingSnapshots FormationRankingSnapshot[]
 
   @@index([mode, isPublished, scheduledStartAt])
+  @@index([bundleId, partNumber])
   @@map("exam_packages")
 }
 
@@ -331,10 +337,11 @@ model ExamAttempt {
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  examPackage ExamPackage     @relation(fields: [packageId], references: [id], onDelete: Restrict)
-  regulation  ExamRegulation  @relation(fields: [regulationId], references: [id], onDelete: Restrict)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  examPackage ExamPackage       @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  regulation  ExamRegulation    @relation(fields: [regulationId], references: [id], onDelete: Restrict)
   answers     AttemptAnswer[]
+  drafts      ExamDraftAnswer[]
 
   @@index([userId, status, startedAt(sort: Desc)])
   @@index([packageId, status, totalScore(sort: Desc)])
@@ -363,6 +370,49 @@ model AttemptAnswer {
   @@index([attemptId, questionNumber])
   @@index([questionId])
   @@map("attempt_answers")
+}
+
+model ExamDraftAnswer {
+  attemptId      String     @map("attempt_id") @db.Uuid
+  questionId     String     @map("question_id") @db.Uuid
+  questionNumber Int        @map("question_number")
+  selectedOption OptionKey? @map("selected_option")
+  isDoubtful     Boolean    @default(false) @map("is_doubtful")
+  timeSpentSec   Int        @default(0) @map("time_spent_sec")
+  updatedAt      DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, questionId])
+  @@index([questionId])
+  @@map("exam_draft_answers")
+}
+
+model DrillingSession {
+  id                 String         @id @db.Text
+  userId             String         @map("user_id") @db.Uuid
+  title              String         @db.Text
+  categories         TestCategory[]
+  selectedTopicSlugs String[]       @map("selected_topic_slugs") @db.Text
+  timingMode         String         @map("timing_mode") @db.Text
+  durationMinutes    Int            @map("duration_minutes")
+  perQuestionSeconds Int            @map("per_question_seconds")
+  status             String         @default("IN_PROGRESS") @db.Text
+  currentIndex       Int            @default(0) @map("current_index")
+  questionRefs       Json           @map("question_refs")
+  draftsJson         Json           @default("{}") @map("drafts_json")
+  gradedSummary      Json?          @map("graded_summary")
+  startedAt          DateTime       @default(now()) @map("started_at") @db.Timestamptz(6)
+  serverEndTime      DateTime       @map("server_end_time") @db.Timestamptz(6)
+  submittedAt        DateTime?      @map("submitted_at") @db.Timestamptz(6)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, startedAt(sort: Desc)])
+  @@map("drilling_sessions")
 }
 
 // ============================================================================

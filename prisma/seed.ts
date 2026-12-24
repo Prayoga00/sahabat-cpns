@@ -1,10 +1,10 @@
 import { PrismaClient } from '@prisma/client';
 import {
+  ALL_SEED_QUESTIONS,
   SEED_FORMATIONS,
   SEED_MATERIALS,
   SEED_PACKAGES,
   SEED_PINNED_FORMATIONS,
-  SEED_QUESTIONS,
   SEED_RANKING_SNAPSHOTS,
   SEED_REGULATIONS,
   SEED_TOPICS,
@@ -13,17 +13,19 @@ import {
 
 const prisma = new PrismaClient();
 
-async function main() {
-  console.log('Seeding Sahabat CPNS 2026 PostgreSQL database...');
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
 
+async function main(): Promise<void> {
+  console.log('[seed] Seeding exam regulations...');
   for (const reg of SEED_REGULATIONS) {
     await prisma.examRegulation.upsert({
-      where: {
-        fiscalYear_track: {
-          fiscalYear: reg.fiscalYear,
-          track: reg.track,
-        },
-      },
+      where: { fiscalYear_track: { fiscalYear: reg.fiscalYear, track: reg.track } },
       update: {
         label: reg.label,
         description: reg.description,
@@ -52,6 +54,7 @@ async function main() {
     });
   }
 
+  console.log('[seed] Seeding demo user...');
   for (const user of SEED_USERS) {
     await prisma.user.upsert({
       where: { email: user.email },
@@ -74,6 +77,7 @@ async function main() {
     });
   }
 
+  console.log(`[seed] Seeding ${SEED_TOPICS.length} learning topics...`);
   for (const topic of SEED_TOPICS) {
     await prisma.learningTopic.upsert({
       where: { slug: topic.slug },
@@ -98,10 +102,12 @@ async function main() {
     });
   }
 
+  console.log(`[seed] Seeding ${SEED_MATERIALS.length} learning materials...`);
   for (const mat of SEED_MATERIALS) {
     await prisma.learningMaterial.upsert({
       where: { slug: mat.slug },
       update: {
+        topicId: mat.topicId,
         title: mat.title,
         summary: mat.summary,
         contentMarkdown: mat.contentMarkdown,
@@ -125,109 +131,7 @@ async function main() {
     });
   }
 
-  for (const question of SEED_QUESTIONS) {
-    await prisma.question.upsert({
-      where: { id: question.id },
-      update: {
-        topicId: question.topicId,
-        category: question.category,
-        subTopicTag: question.subTopicTag,
-        difficulty: question.difficulty,
-        questionText: question.questionText,
-        imageUrl: question.imageUrl,
-        explanationMarkdown: question.explanationMarkdown,
-        isMiniQuizOnly: question.isMiniQuizOnly,
-      },
-      create: {
-        id: question.id,
-        topicId: question.topicId,
-        category: question.category,
-        subTopicTag: question.subTopicTag,
-        difficulty: question.difficulty,
-        questionText: question.questionText,
-        imageUrl: question.imageUrl,
-        explanationMarkdown: question.explanationMarkdown,
-        isMiniQuizOnly: question.isMiniQuizOnly,
-      },
-    });
-
-    for (const opt of question.options) {
-      await prisma.questionOption.upsert({
-        where: {
-          questionId_optionKey: {
-            questionId: question.id,
-            optionKey: opt.optionKey,
-          },
-        },
-        update: {
-          optionText: opt.optionText,
-          imageUrl: opt.imageUrl ?? null,
-          isCorrect: opt.isCorrect,
-          scoreWeight: opt.scoreWeight,
-          rationale: opt.rationale ?? null,
-        },
-        create: {
-          questionId: question.id,
-          optionKey: opt.optionKey,
-          optionText: opt.optionText,
-          imageUrl: opt.imageUrl ?? null,
-          isCorrect: opt.isCorrect,
-          scoreWeight: opt.scoreWeight,
-          rationale: opt.rationale ?? null,
-        },
-      });
-    }
-  }
-
-  for (const pkg of SEED_PACKAGES) {
-    await prisma.examPackage.upsert({
-      where: { code: pkg.code },
-      update: {
-        title: pkg.title,
-        description: pkg.description,
-        mode: pkg.mode,
-        totalQuestions: pkg.totalQuestions,
-        twkCount: pkg.twkCount,
-        tiuCount: pkg.tiuCount,
-        tkpCount: pkg.tkpCount,
-        scheduledStartAt: pkg.scheduledStartAt ? new Date(pkg.scheduledStartAt) : null,
-        scheduledEndAt: pkg.scheduledEndAt ? new Date(pkg.scheduledEndAt) : null,
-        isPublished: pkg.isPublished,
-      },
-      create: {
-        id: pkg.id,
-        code: pkg.code,
-        title: pkg.title,
-        description: pkg.description,
-        mode: pkg.mode,
-        totalQuestions: pkg.totalQuestions,
-        twkCount: pkg.twkCount,
-        tiuCount: pkg.tiuCount,
-        tkpCount: pkg.tkpCount,
-        scheduledStartAt: pkg.scheduledStartAt ? new Date(pkg.scheduledStartAt) : null,
-        scheduledEndAt: pkg.scheduledEndAt ? new Date(pkg.scheduledEndAt) : null,
-        isPublished: pkg.isPublished,
-      },
-    });
-
-    for (const ref of pkg.questionRefs) {
-      await prisma.examPackageQuestion.upsert({
-        where: {
-          packageId_questionNumber: {
-            packageId: pkg.id,
-            questionNumber: ref.questionNumber,
-          },
-        },
-        update: { questionId: ref.questionId },
-        create: {
-          packageId: pkg.id,
-          questionId: ref.questionId,
-          questionNumber: ref.questionNumber,
-        },
-      });
-    }
-  }
-
+  console.log(`[seed] Seeding ${SEED_FORMATIONS.length} formations & pinned defaults...`);
   for (const f of SEED_FORMATIONS) {
     await prisma.formation.upsert({
       where: { id: f.id },
@@ -285,16 +189,8 @@ async function main() {
 
   for (const pin of SEED_PINNED_FORMATIONS) {
     await prisma.userPinnedFormation.upsert({
-      where: {
-        userId_formationId: {
-          userId: pin.userId,
-          formationId: pin.formationId,
-        },
-      },
-      update: {
-        isPrimary: pin.isPrimary,
-        slotOrder: pin.slotOrder,
-      },
+      where: { userId_formationId: { userId: pin.userId, formationId: pin.formationId } },
+      update: { isPrimary: pin.isPrimary, slotOrder: pin.slotOrder },
       create: {
         id: pin.id,
         userId: pin.userId,
@@ -305,13 +201,99 @@ async function main() {
     });
   }
 
+  console.log(`[seed] Seeding ${ALL_SEED_QUESTIONS.length} questions in batches of 250...`);
+  for (const batch of chunk(ALL_SEED_QUESTIONS, 250)) {
+    await prisma.question.createMany({
+      data: batch.map((q) => ({
+        id: q.id,
+        topicId: q.topicId,
+        category: q.category,
+        subTopicTag: q.subTopicTag,
+        difficulty: q.difficulty,
+        questionText: q.questionText,
+        imageUrl: q.imageUrl,
+        explanationMarkdown: q.explanationMarkdown,
+        isMiniQuizOnly: q.isMiniQuizOnly,
+        isActive: true,
+      })),
+      skipDuplicates: true,
+    });
+
+    const optionRows = batch.flatMap((q) =>
+      q.options.map((opt) => ({
+        questionId: q.id,
+        optionKey: opt.optionKey,
+        optionText: opt.optionText,
+        imageUrl: opt.imageUrl ?? null,
+        isCorrect: opt.isCorrect,
+        scoreWeight: opt.scoreWeight,
+        rationale: opt.rationale ?? null,
+      }))
+    );
+
+    await prisma.questionOption.createMany({
+      data: optionRows,
+      skipDuplicates: true,
+    });
+  }
+
+  console.log(`[seed] Seeding ${SEED_PACKAGES.length} exam packages...`);
+  for (const pkg of SEED_PACKAGES) {
+    await prisma.examPackage.upsert({
+      where: { code: pkg.code },
+      update: {
+        title: pkg.title,
+        description: pkg.description,
+        mode: pkg.mode,
+        bundleId: pkg.bundleId ?? null,
+        partNumber: pkg.partNumber ?? null,
+        totalQuestions: pkg.totalQuestions,
+        twkCount: pkg.twkCount,
+        tiuCount: pkg.tiuCount,
+        tkpCount: pkg.tkpCount,
+        scheduledStartAt: pkg.scheduledStartAt ? new Date(pkg.scheduledStartAt) : null,
+        scheduledEndAt: pkg.scheduledEndAt ? new Date(pkg.scheduledEndAt) : null,
+        isPublished: pkg.isPublished,
+      },
+      create: {
+        id: pkg.id,
+        code: pkg.code,
+        title: pkg.title,
+        description: pkg.description,
+        mode: pkg.mode,
+        bundleId: pkg.bundleId ?? null,
+        partNumber: pkg.partNumber ?? null,
+        totalQuestions: pkg.totalQuestions,
+        twkCount: pkg.twkCount,
+        tiuCount: pkg.tiuCount,
+        tkpCount: pkg.tkpCount,
+        scheduledStartAt: pkg.scheduledStartAt ? new Date(pkg.scheduledStartAt) : null,
+        scheduledEndAt: pkg.scheduledEndAt ? new Date(pkg.scheduledEndAt) : null,
+        isPublished: pkg.isPublished,
+      },
+    });
+  }
+
+  const pkgQuestions = SEED_PACKAGES.flatMap((pkg) =>
+    pkg.questionRefs.map((ref) => ({
+      packageId: pkg.id,
+      questionId: ref.questionId,
+      questionNumber: ref.questionNumber,
+    }))
+  );
+  console.log(`[seed] Seeding ${pkgQuestions.length} exam package question links...`);
+  for (const batch of chunk(pkgQuestions, 500)) {
+    await prisma.examPackageQuestion.createMany({
+      data: batch,
+      skipDuplicates: true,
+    });
+  }
+
+  console.log(`[seed] Seeding ${SEED_RANKING_SNAPSHOTS.length} ranking snapshots...`);
   for (const snap of SEED_RANKING_SNAPSHOTS) {
     await prisma.formationRankingSnapshot.upsert({
       where: {
-        packageId_formationId: {
-          packageId: snap.packageId,
-          formationId: snap.formationId,
-        },
+        packageId_formationId: { packageId: snap.packageId, formationId: snap.formationId },
       },
       update: {
         participantCount: snap.participantCount,
@@ -332,12 +314,12 @@ async function main() {
     });
   }
 
-  console.log('Seed completed successfully.');
+  console.log('[seed] Done seeding full bank soal SKD CPNS 2026!');
 }
 
 main()
   .catch((err) => {
-    console.error('Seed failed:', err);
+    console.error('[seed] Failed:', err);
     process.exit(1);
   })
   .finally(async () => {

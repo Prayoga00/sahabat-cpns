@@ -77,26 +77,58 @@ BEGIN
 END $$;
 
 -- ============================================================================
--- 3. ROW-LEVEL SECURITY (RLS) UNTUK MULTI-TENANT DATA & ANTI-CHEAT
+-- 3. ROW-LEVEL SECURITY (RLS) UNTUK SELURUH TABEL PUBLIC & ANTI-CHEAT
 -- ============================================================================
+ALTER TABLE exam_regulations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE learning_topics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE learning_materials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_material_bookmarks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE questions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE question_options ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mini_quiz_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exam_packages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exam_package_questions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exam_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attempt_answers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exam_draft_answers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE drilling_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE formations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_pinned_formations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE user_material_bookmarks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE mini_quiz_attempts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE question_options ENABLE ROW LEVEL SECURITY;
+ALTER TABLE formation_ranking_snapshots ENABLE ROW LEVEL SECURITY;
 
--- Kebijakan isolasi data per peserta (kompatibel dengan Supabase auth.uid())
+-- Kebijakan katalog publik (hanya baca untuk anon/authenticated) dan isolasi ketat server-only untuk bank soal/kunci jawaban
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'exam_regulations' AND policyname = 'exam_regulations_public_read') THEN
+    CREATE POLICY exam_regulations_public_read ON exam_regulations FOR SELECT TO anon, authenticated USING (is_active = true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'learning_topics' AND policyname = 'learning_topics_public_read') THEN
+    CREATE POLICY learning_topics_public_read ON learning_topics FOR SELECT TO anon, authenticated USING (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'learning_materials' AND policyname = 'learning_materials_public_read') THEN
+    CREATE POLICY learning_materials_public_read ON learning_materials FOR SELECT TO anon, authenticated USING (is_published = true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'exam_packages' AND policyname = 'exam_packages_public_read') THEN
+    CREATE POLICY exam_packages_public_read ON exam_packages FOR SELECT TO anon, authenticated USING (is_published = true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'exam_package_questions' AND policyname = 'exam_package_questions_public_read') THEN
+    CREATE POLICY exam_package_questions_public_read ON exam_package_questions FOR SELECT TO anon, authenticated USING (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'formations' AND policyname = 'formations_public_read') THEN
+    CREATE POLICY formations_public_read ON formations FOR SELECT TO anon, authenticated USING (is_active = true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'formation_ranking_snapshots' AND policyname = 'ranking_snapshots_public_read') THEN
+    CREATE POLICY ranking_snapshots_public_read ON formation_ranking_snapshots FOR SELECT TO anon, authenticated USING (true);
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies WHERE tablename = 'users' AND policyname = 'users_self_access'
   ) THEN
     CREATE POLICY users_self_access ON users
       FOR ALL
-      USING (id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
-      WITH CHECK (id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+      USING (id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
+      WITH CHECK (id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
   END IF;
 
   IF NOT EXISTS (
@@ -104,8 +136,8 @@ BEGIN
   ) THEN
     CREATE POLICY exam_attempts_owner ON exam_attempts
       FOR ALL
-      USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
-      WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
+      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
   END IF;
 
   IF NOT EXISTS (
@@ -117,9 +149,32 @@ BEGIN
         EXISTS (
           SELECT 1 FROM exam_attempts ea
           WHERE ea.id = attempt_answers.attempt_id
-            AND ea.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+            AND ea.user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid)
         )
       );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies WHERE tablename = 'exam_draft_answers' AND policyname = 'exam_draft_answers_owner'
+  ) THEN
+    CREATE POLICY exam_draft_answers_owner ON exam_draft_answers
+      FOR ALL
+      USING (
+        EXISTS (
+          SELECT 1 FROM exam_attempts ea
+          WHERE ea.id = exam_draft_answers.attempt_id
+            AND ea.user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid)
+        )
+      );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies WHERE tablename = 'drilling_sessions' AND policyname = 'drilling_sessions_owner'
+  ) THEN
+    CREATE POLICY drilling_sessions_owner ON drilling_sessions
+      FOR ALL
+      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
+      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
   END IF;
 
   IF NOT EXISTS (
@@ -127,8 +182,8 @@ BEGIN
   ) THEN
     CREATE POLICY pinned_formations_owner ON user_pinned_formations
       FOR ALL
-      USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
-      WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
+      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
   END IF;
 
   IF NOT EXISTS (
@@ -136,8 +191,8 @@ BEGIN
   ) THEN
     CREATE POLICY bookmarks_owner ON user_material_bookmarks
       FOR ALL
-      USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
-      WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
+      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
   END IF;
 
   IF NOT EXISTS (
@@ -145,17 +200,25 @@ BEGIN
   ) THEN
     CREATE POLICY mini_quiz_owner ON mini_quiz_attempts
       FOR ALL
-      USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
-      WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+      USING (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid))
+      WITH CHECK (user_id = (SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid));
   END IF;
 
-  -- Kunci jawaban di question_options hanya boleh dibaca oleh backend server/service role,
-  -- bukan query langsung dari klien anon/authenticated browser.
+  -- Pembahasan di questions & kunci jawaban di question_options hanya boleh dibaca
+  -- oleh backend server / Edge Function (service_role), bukan REST Data API klien.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies WHERE tablename = 'questions' AND policyname = 'questions_server_only'
+  ) THEN
+    CREATE POLICY questions_server_only ON questions
+      FOR SELECT
+      USING ((SELECT current_setting('app.is_service_role', true)) = 'true');
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies WHERE tablename = 'question_options' AND policyname = 'question_options_server_only'
   ) THEN
     CREATE POLICY question_options_server_only ON question_options
       FOR SELECT
-      USING (current_setting('app.is_service_role', true) = 'true');
+      USING ((SELECT current_setting('app.is_service_role', true)) = 'true');
   END IF;
 END $$;

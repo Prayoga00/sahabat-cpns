@@ -11,6 +11,7 @@ import type {
   OptionKey,
   TestCategory,
   TryoutMode,
+  UserProfileRecord,
 } from './domain.js';
 
 export interface ApiErrorResponse {
@@ -18,6 +19,7 @@ export interface ApiErrorResponse {
     code:
       | 'VALIDATION_ERROR'
       | 'UNAUTHORIZED'
+      | 'FORBIDDEN'
       | 'NOT_FOUND'
       | 'EXAM_EXPIRED'
       | 'ATTEMPT_ALREADY_SUBMITTED'
@@ -27,6 +29,46 @@ export interface ApiErrorResponse {
     message: string;
     details?: unknown;
   };
+}
+
+// ============================================================================
+// EPIC 0: AUTENTIKASI PORTAL PESERTA
+// ============================================================================
+
+export type AuthActionType = 'login' | 'register' | 'demo' | 'logout' | 'forgot';
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: UserProfileRecord | null;
+  appliedRegulation: ExamRegulationRecord | null;
+  authMode: 'supabase' | 'local';
+}
+
+export interface AuthLoginRequest {
+  action: 'login';
+  email: string;
+  password: string;
+}
+
+export interface AuthRegisterRequest {
+  action: 'register';
+  fullName: string;
+  email: string;
+  password: string;
+  educationLevel?: EducationLevel;
+  major?: string;
+}
+
+export interface AuthForgotPasswordRequest {
+  action: 'forgot';
+  email: string;
+}
+
+export interface AuthSuccessResponse {
+  authenticated: true;
+  user: UserProfileRecord;
+  appliedRegulation: ExamRegulationRecord;
+  isNewUser?: boolean;
 }
 
 // ============================================================================

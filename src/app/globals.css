@@ -201,6 +201,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.auth-input {
+  font-size: max(1rem, 1em);
+}
+
+.auth-input:is(:user-invalid, [aria-invalid="true"]) {
+  border-color: var(--destructive);
+}
+
 .review-card-optimize {
   content-visibility: auto;
   contain-intrinsic-size: auto 220px;

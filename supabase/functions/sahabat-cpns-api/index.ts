@@ -20,12 +20,72 @@ function getServiceKey(): string {
   throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEYS");
 }
 
+const DEMO_USER_ID = "019488a0-0001-7000-8000-000000000001";
+const DEMO_USER_EMAIL = "calon.asn2026@sahabatcpns.id";
+const DEMO_USER_NAME = "Raka Pratama";
+const DEMO_USER_PASSWORD =
+  Deno.env.get("DEMO_ACCOUNT_PASSWORD") ?? "SahabatCPNS2026!";
+
 function createAdminClient(): SupabaseClient {
   const url = Deno.env.get("SUPABASE_URL");
   if (!url) throw new Error("Missing SUPABASE_URL");
   return createClient(url, getServiceKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+function createAuthVerifyClient(): SupabaseClient {
+  const url = Deno.env.get("SUPABASE_URL");
+  if (!url) throw new Error("Missing SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_ANON_KEY") ?? getServiceKey();
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function ensureDemoAuthAccount(supabase: SupabaseClient): Promise<AnyRecord> {
+  const { data: existingAuth, error: authLookupErr } =
+    await supabase.auth.admin.getUserById(DEMO_USER_ID);
+  if (authLookupErr || !existingAuth?.user) {
+    const { error: createAuthErr } = await supabase.auth.admin.createUser({
+      id: DEMO_USER_ID,
+      email: DEMO_USER_EMAIL,
+      password: DEMO_USER_PASSWORD,
+      email_confirm: true,
+      user_metadata: { full_name: DEMO_USER_NAME },
+    });
+    if (
+      createAuthErr &&
+      !createAuthErr.message.toLowerCase().includes("already")
+    ) {
+      throw createAuthErr;
+    }
+  }
+
+  const { data: existingProfile, error: profErr } = await supabase
+    .from("users")
+    .select("*")
+    .eq("id", DEMO_USER_ID)
+    .maybeSingle();
+  if (profErr) throw profErr;
+  if (existingProfile) return existingProfile;
+
+  const { data: inserted, error: insErr } = await supabase
+    .from("users")
+    .insert({
+      id: DEMO_USER_ID,
+      email: DEMO_USER_EMAIL,
+      full_name: DEMO_USER_NAME,
+      auth_provider: "email",
+      selected_track: "UMUM",
+      education_level: "D4_S1",
+      major: "S-1 Teknik Informatika",
+      onboarding_completed: true,
+    })
+    .select("*")
+    .single();
+  if (insErr) throw insErr;
+  return inserted;
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -110,12 +170,194 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ data });
     }
 
+    if (action === "authRegister") {
+      const email = String(payload.email ?? "").trim().toLowerCase();
+      const fullName = String(payload.fullName ?? "").trim();
+      const password = String(payload.password ?? "");
+      const educationLevel = payload.educationLevel
+        ? String(payload.educationLevel)
+        : null;
+      const major =
+        typeof payload.major === "string" && payload.major.trim()
+          ? payload.major.trim()
+          : null;
+
+      if (!email || !email.includes("@") || fullName.length < 2 || password.length < 8) {
+        return jsonResponse(
+          { error: "Data pendaftaran tidak valid", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+
+      const { data: createdAuth, error: createErr } =
+        await supabase.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { full_name: fullName },
+        });
+
+      if (createErr || !createdAuth?.user) {
+        const msg = (createErr?.message ?? "").toLowerCase();
+        if (
+          msg.includes("already") ||
+          msg.includes("registered") ||
+          msg.includes("duplicate")
+        ) {
+          return jsonResponse(
+            {
+              error: "Email sudah terdaftar. Silakan masuk dengan akun Anda.",
+              code: "EMAIL_ALREADY_EXISTS",
+            },
+            409
+          );
+        }
+        return jsonResponse(
+          {
+            error: createErr?.message ?? "Gagal mendaftarkan akun baru",
+            code: "VALIDATION_ERROR",
+          },
+          400
+        );
+      }
+
+      const { data: profileRow, error: profileErr } = await supabase
+        .from("users")
+        .upsert(
+          {
+            id: createdAuth.user.id,
+            email,
+            full_name: fullName,
+            auth_provider: "email",
+            selected_track: "UMUM",
+            education_level: educationLevel,
+            major,
+            onboarding_completed: false,
+          },
+          { onConflict: "id" }
+        )
+        .select("*")
+        .single();
+
+      if (profileErr) {
+        await supabase.auth.admin.deleteUser(createdAuth.user.id);
+        if (profileErr.code === "23505") {
+          return jsonResponse(
+            {
+              error: "Email sudah terdaftar. Silakan masuk dengan akun Anda.",
+              code: "EMAIL_ALREADY_EXISTS",
+            },
+            409
+          );
+        }
+        throw profileErr;
+      }
+
+      return jsonResponse({ data: profileRow });
+    }
+
+    if (action === "authLogin") {
+      const email = String(payload.email ?? "").trim().toLowerCase();
+      const password = String(payload.password ?? "");
+      if (!email || !password) {
+        return jsonResponse(
+          { error: "Email dan kata sandi wajib diisi.", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+
+      if (email === DEMO_USER_EMAIL) {
+        await ensureDemoAuthAccount(supabase);
+      }
+
+      const authClient = createAuthVerifyClient();
+      const { data: authData, error: authErr } =
+        await authClient.auth.signInWithPassword({ email, password });
+
+      if (authErr || !authData?.user) {
+        return jsonResponse(
+          {
+            error: "Email atau kata sandi tidak sesuai.",
+            code: "INVALID_CREDENTIALS",
+          },
+          401
+        );
+      }
+
+      const { data: existingProfile, error: profErr } = await supabase
+        .from("users")
+        .select("*")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+      if (profErr) throw profErr;
+
+      if (existingProfile) {
+        return jsonResponse({ data: existingProfile });
+      }
+
+      const fallbackName =
+        typeof authData.user.user_metadata?.full_name === "string" &&
+        authData.user.user_metadata.full_name.trim()
+          ? authData.user.user_metadata.full_name.trim()
+          : email.split("@")[0] ?? "Peserta CPNS";
+
+      const { data: createdProfile, error: createProfErr } = await supabase
+        .from("users")
+        .insert({
+          id: authData.user.id,
+          email: authData.user.email ?? email,
+          full_name: fallbackName,
+          auth_provider: "email",
+          selected_track: "UMUM",
+          onboarding_completed: false,
+        })
+        .select("*")
+        .single();
+      if (createProfErr) throw createProfErr;
+      return jsonResponse({ data: createdProfile });
+    }
+
+    if (action === "authDemoLogin") {
+      const demoProfile = await ensureDemoAuthAccount(supabase);
+      return jsonResponse({ data: demoProfile });
+    }
+
+    if (action === "authForgotPassword") {
+      const email = String(payload.email ?? "").trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        return jsonResponse(
+          { error: "Masukkan alamat email yang valid.", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+      const authClient = createAuthVerifyClient();
+      const redirectTo =
+        typeof payload.redirectTo === "string" && payload.redirectTo.trim()
+          ? payload.redirectTo.trim()
+          : undefined;
+      await authClient.auth.resetPasswordForEmail(
+        email,
+        redirectTo ? { redirectTo } : undefined
+      );
+      return jsonResponse({ data: { accepted: true } });
+    }
+
     if (action === "updateUserTrack") {
       const userId = String(payload.userId ?? "");
       const track = String(payload.track ?? "");
+      const updatePatch: AnyRecord = {
+        selected_track: track,
+        onboarding_completed: true,
+      };
+      if (payload.educationLevel !== undefined) {
+        updatePatch.education_level = payload.educationLevel;
+      }
+      if (payload.major !== undefined) {
+        updatePatch.major = payload.major;
+      }
       const { data, error } = await supabase
         .from("users")
-        .update({ selected_track: track })
+        .update(updatePatch)
         .eq("id", userId)
         .select("*")
         .single();

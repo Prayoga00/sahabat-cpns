@@ -103,6 +103,15 @@ export class SupabaseEdgeRepository implements AppRepository {
       if (parsed.code === 'CONFLICT') {
         throw new Error('ATTEMPT_ALREADY_SUBMITTED');
       }
+      if (parsed.code === 'EMAIL_ALREADY_EXISTS') {
+        throw new Error('EMAIL_ALREADY_EXISTS');
+      }
+      if (parsed.code === 'INVALID_CREDENTIALS') {
+        throw new Error('INVALID_CREDENTIALS');
+      }
+      if (parsed.code === 'VALIDATION_ERROR') {
+        throw new Error(`VALIDATION_ERROR:${parsed.error ?? 'Input tidak valid'}`);
+      }
       throw new Error(parsed.error || `Supabase Edge Function failed (${res.status})`);
     }
 
@@ -314,6 +323,34 @@ export class SupabaseEdgeRepository implements AppRepository {
   async getUserById(userId: string): Promise<UserProfileRecord | null> {
     const row = await this.invoke<Row | null>('getUserById', { userId });
     return row ? this.mapUser(row) : null;
+  }
+
+  async registerAuthAccount(input: {
+    fullName: string;
+    email: string;
+    password: string;
+    educationLevel?: EducationLevel;
+    major?: string;
+  }): Promise<UserProfileRecord> {
+    const row = await this.invoke<Row>('authRegister', input);
+    return this.mapUser(row);
+  }
+
+  async authenticateWithPassword(
+    email: string,
+    password: string
+  ): Promise<UserProfileRecord> {
+    const row = await this.invoke<Row>('authLogin', { email, password });
+    return this.mapUser(row);
+  }
+
+  async loginDemoAccount(): Promise<UserProfileRecord> {
+    const row = await this.invoke<Row>('authDemoLogin', {});
+    return this.mapUser(row);
+  }
+
+  async requestPasswordReset(email: string, redirectTo?: string): Promise<void> {
+    await this.invoke('authForgotPassword', { email, redirectTo });
   }
 
   async updateUserProfile(

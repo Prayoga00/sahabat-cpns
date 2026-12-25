@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { FormationsQueryParams } from '../../src/types/api.js';
 import type {
@@ -54,6 +54,19 @@ export interface AppRepository {
     fiscalYear?: number
   ): Promise<ExamRegulationRecord | null>;
   getUserById(userId: string): Promise<UserProfileRecord | null>;
+  registerAuthAccount(input: {
+    fullName: string;
+    email: string;
+    password: string;
+    educationLevel?: EducationLevel;
+    major?: string;
+  }): Promise<UserProfileRecord>;
+  authenticateWithPassword(
+    email: string,
+    password: string
+  ): Promise<UserProfileRecord>;
+  loginDemoAccount(): Promise<UserProfileRecord>;
+  requestPasswordReset(email: string, redirectTo?: string): Promise<void>;
   updateUserProfile(
     userId: string,
     patch: {
@@ -262,6 +275,8 @@ export function applyFormationFilterAndSort(
 export class LocalSeedRepository implements AppRepository {
   public readonly mode = 'local' as const;
   private readonly users = new Map<string, UserProfileRecord>();
+  private readonly emailToUserId = new Map<string, string>();
+  private readonly passwordHashesByUserId = new Map<string, string>();
   private readonly regulations = [...SEED_REGULATIONS];
   private readonly topics = [...SEED_TOPICS];
   private readonly materials = [...SEED_MATERIALS];
@@ -274,8 +289,28 @@ export class LocalSeedRepository implements AppRepository {
   private readonly formations = new Map<string, FormationRecord>();
   private readonly pinnedByUser = new Map<string, PinnedFormationRecord[]>();
 
+  private hashPassword(password: string): string {
+    const salt = randomBytes(16).toString('hex');
+    const derived = scryptSync(password, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  }
+
+  private verifyPasswordHash(password: string, stored: string): boolean {
+    const [salt, expectedHex] = stored.split(':');
+    if (!salt || !expectedHex) return false;
+    const actualBuf = scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (actualBuf.length !== expectedBuf.length) return false;
+    return timingSafeEqual(actualBuf, expectedBuf);
+  }
+
   constructor() {
-    for (const u of SEED_USERS) this.users.set(u.id, { ...u });
+    for (const u of SEED_USERS) {
+      const copy = { ...u };
+      this.users.set(copy.id, copy);
+      this.emailToUserId.set(copy.email.toLowerCase(), copy.id);
+      this.passwordHashesByUserId.set(copy.id, this.hashPassword('SahabatCPNS2026!'));
+    }
     for (const q of ALL_SEED_QUESTIONS) this.questionsById.set(q.id, q);
     for (const p of SEED_PACKAGES) this.packagesById.set(p.id, p);
     for (const f of SEED_FORMATIONS) this.formations.set(f.id, f);
@@ -305,6 +340,68 @@ export class LocalSeedRepository implements AppRepository {
 
   async getUserById(userId: string): Promise<UserProfileRecord | null> {
     return this.users.get(userId) ?? null;
+  }
+
+  async registerAuthAccount(input: {
+    fullName: string;
+    email: string;
+    password: string;
+    educationLevel?: EducationLevel;
+    major?: string;
+  }): Promise<UserProfileRecord> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    if (this.emailToUserId.has(normalizedEmail)) {
+      throw new Error('EMAIL_ALREADY_EXISTS');
+    }
+
+    const id = randomUUID();
+    const created: UserProfileRecord = {
+      id,
+      email: normalizedEmail,
+      fullName: input.fullName.trim(),
+      selectedTrack: 'UMUM',
+      educationLevel: input.educationLevel ?? null,
+      major: input.major?.trim() || null,
+      onboardingCompleted: false,
+    };
+    this.users.set(id, created);
+    this.emailToUserId.set(normalizedEmail, id);
+    this.passwordHashesByUserId.set(id, this.hashPassword(input.password));
+    return created;
+  }
+
+  async authenticateWithPassword(
+    email: string,
+    password: string
+  ): Promise<UserProfileRecord> {
+    const normalizedEmail = email.trim().toLowerCase();
+    const userId = this.emailToUserId.get(normalizedEmail);
+    if (!userId) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+    const storedHash = this.passwordHashesByUserId.get(userId);
+    if (!storedHash || !this.verifyPasswordHash(password, storedHash)) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+    const user = this.users.get(userId);
+    if (!user) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+    return user;
+  }
+
+  async loginDemoAccount(): Promise<UserProfileRecord> {
+    const demo = SEED_USERS[0]!;
+    const existing = this.users.get(demo.id);
+    if (existing) return existing;
+    const copy = { ...demo };
+    this.users.set(copy.id, copy);
+    this.emailToUserId.set(copy.email.toLowerCase(), copy.id);
+    return copy;
+  }
+
+  async requestPasswordReset(_email: string, _redirectTo?: string): Promise<void> {
+    // No-op in offline/local repository
   }
 
   async updateUserProfile(
@@ -806,6 +903,110 @@ export class PrismaAppRepository implements AppRepository {
       major: u.major,
       onboardingCompleted: u.onboardingCompleted,
     };
+  }
+
+  async registerAuthAccount(input: {
+    fullName: string;
+    email: string;
+    password: string;
+    educationLevel?: EducationLevel;
+    major?: string;
+  }): Promise<UserProfileRecord> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+    });
+    if (existing) {
+      throw new Error('EMAIL_ALREADY_EXISTS');
+    }
+
+    const salt = randomBytes(16).toString('hex');
+    const hash = scryptSync(input.password, salt, 64).toString('hex');
+    const u = await this.prisma.user.create({
+      data: {
+        email: normalizedEmail,
+        fullName: input.fullName.trim(),
+        authProvider: `local:${salt}:${hash}`,
+        selectedTrack: 'UMUM',
+        educationLevel: input.educationLevel ?? null,
+        major: input.major?.trim() || null,
+        onboardingCompleted: false,
+      },
+    });
+    return {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      selectedTrack: u.selectedTrack,
+      educationLevel: u.educationLevel,
+      major: u.major,
+      onboardingCompleted: u.onboardingCompleted,
+    };
+  }
+
+  async authenticateWithPassword(
+    email: string,
+    password: string
+  ): Promise<UserProfileRecord> {
+    const normalizedEmail = email.trim().toLowerCase();
+    const u = await this.prisma.user.findUnique({
+      where: { email: normalizedEmail },
+    });
+    if (!u || !u.authProvider.startsWith('local:')) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+    const [, salt, expectedHex] = u.authProvider.split(':');
+    if (!salt || !expectedHex) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+    const actualBuf = scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (
+      actualBuf.length !== expectedBuf.length ||
+      !timingSafeEqual(actualBuf, expectedBuf)
+    ) {
+      throw new Error('INVALID_CREDENTIALS');
+    }
+    return {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      selectedTrack: u.selectedTrack,
+      educationLevel: u.educationLevel,
+      major: u.major,
+      onboardingCompleted: u.onboardingCompleted,
+    };
+  }
+
+  async loginDemoAccount(): Promise<UserProfileRecord> {
+    const demo = SEED_USERS[0]!;
+    const u = await this.prisma.user.upsert({
+      where: { id: demo.id },
+      update: {},
+      create: {
+        id: demo.id,
+        email: demo.email,
+        fullName: demo.fullName,
+        authProvider: 'email',
+        selectedTrack: demo.selectedTrack,
+        educationLevel: demo.educationLevel ?? null,
+        major: demo.major ?? null,
+        onboardingCompleted: demo.onboardingCompleted,
+      },
+    });
+    return {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      selectedTrack: u.selectedTrack,
+      educationLevel: u.educationLevel,
+      major: u.major,
+      onboardingCompleted: u.onboardingCompleted,
+    };
+  }
+
+  async requestPasswordReset(_email: string, _redirectTo?: string): Promise<void> {
+    // Password reset requires Supabase Auth mode
   }
 
   async updateUserProfile(

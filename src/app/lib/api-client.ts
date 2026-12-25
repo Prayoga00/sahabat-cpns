@@ -4,6 +4,11 @@ import {
   gradeExamAnswers,
   NETWORK_GRACE_MS,
 } from "@api/_lib/scoring";
+import {
+  getActiveScopeUser,
+  getScopedStorageKey,
+  notifyUnauthorized,
+} from "@/app/lib/auth-scope";
 import { sanitizeQuestions } from "@/app/lib/exam-helpers";
 import {
   ALL_DRILLING_QUESTIONS,
@@ -387,7 +392,18 @@ function buildDiagnosticSeedAttempt(params: {
 }
 
 function createInitialDb(): LocalDbState {
-  const seedUser = structuredClone(SEED_USERS[0]!);
+  const scopeUser = getActiveScopeUser();
+  if (scopeUser && scopeUser.id !== SEED_USERS[0]!.id) {
+    return {
+      user: structuredClone(scopeUser),
+      attempts: [],
+      answersByAttemptId: {},
+      draftsByAttemptId: {},
+      pinnedFormations: [],
+    };
+  }
+
+  const seedUser = structuredClone(scopeUser ?? SEED_USERS[0]!);
   const baselinePart1 = buildBaselineSeedAttempt(seedUser);
   const part2Package = SEED_PACKAGES.find((p) => p.partNumber === 2);
   const part4Package = SEED_PACKAGES.find((p) => p.partNumber === 4);
@@ -440,8 +456,9 @@ function createInitialDb(): LocalDbState {
 }
 
 function loadLocalDb(): LocalDbState {
+  const storageKey = getScopedStorageKey(LOCAL_DB_KEY);
   try {
-    const raw = window.localStorage.getItem(LOCAL_DB_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) {
       const fresh = createInitialDb();
       saveLocalDb(fresh);
@@ -453,14 +470,21 @@ function loadLocalDb(): LocalDbState {
       saveLocalDb(fresh);
       return fresh;
     }
+    const scopeUser = getActiveScopeUser();
+    const effectiveUser =
+      scopeUser && parsed.user.id === scopeUser.id
+        ? { ...parsed.user, ...scopeUser }
+        : scopeUser ?? parsed.user;
     return {
-      user: parsed.user,
+      user: effectiveUser,
       attempts: parsed.attempts,
       answersByAttemptId: parsed.answersByAttemptId ?? {},
       draftsByAttemptId: parsed.draftsByAttemptId ?? {},
       pinnedFormations: Array.isArray(parsed.pinnedFormations)
         ? parsed.pinnedFormations
-        : structuredClone(SEED_PINNED_FORMATIONS),
+        : effectiveUser.id === SEED_USERS[0]!.id
+          ? structuredClone(SEED_PINNED_FORMATIONS)
+          : [],
     };
   } catch {
     return createInitialDb();
@@ -469,7 +493,10 @@ function loadLocalDb(): LocalDbState {
 
 function saveLocalDb(db: LocalDbState) {
   try {
-    window.localStorage.setItem(LOCAL_DB_KEY, JSON.stringify(db));
+    window.localStorage.setItem(
+      getScopedStorageKey(LOCAL_DB_KEY),
+      JSON.stringify(db)
+    );
   } catch {
     // Ignore storage quota errors
   }
@@ -491,6 +518,7 @@ export async function tryApiFetch<T>(
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(input, {
       ...init,
+      credentials: "same-origin",
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
@@ -498,6 +526,10 @@ export async function tryApiFetch<T>(
       },
     });
     window.clearTimeout(timer);
+    if (res.status === 401 && !input.startsWith("/api/auth")) {
+      notifyUnauthorized();
+      return null;
+    }
     const contentType = res.headers.get("content-type") ?? "";
     if (!contentType.includes("application/json")) {
       return null;
@@ -1358,7 +1390,6 @@ export async function unpinFormation(
 export async function fetchLearningAnalytics(
   filter: LearningAnalyticsFilter = "ALL"
 ): Promise<LearningAnalyticsOverview> {
-  const db = loadLocalDb();
   const packagesInScope =
     filter === "ALL"
       ? SEED_PACKAGES
@@ -1366,6 +1397,58 @@ export async function fetchLearningAnalytics(
   const packageIdSet = new Set(packagesInScope.map((p) => p.id));
   const packageMap = new Map(SEED_PACKAGES.map((p) => [p.id, p]));
   const questionById = new Map(ALL_SEED_QUESTIONS.map((q) => [q.id, q]));
+
+  // Sinkronkan riwayat attempt dari server saat API persisten aktif agar data
+  // dashboard/analisa lintas perangkat selalu akurat untuk akun yang login.
+  if (await hasPersistentApi()) {
+    const remoteAttempts = await tryApiFetch<{ attempts: ExamAttemptRecord[] }>(
+      "/api/packages?resource=attempts"
+    );
+    if (remoteAttempts?.attempts) {
+      const dbSync = loadLocalDb();
+      const byId = new Map(dbSync.attempts.map((a) => [a.id, a]));
+      for (const ra of remoteAttempts.attempts) {
+        byId.set(ra.id, ra);
+      }
+      dbSync.attempts = Array.from(byId.values());
+      const missingSubmitted = remoteAttempts.attempts
+        .filter(
+          (a) =>
+            a.status !== "IN_PROGRESS" &&
+            !dbSync.answersByAttemptId[a.id]?.length
+        )
+        .slice(0, 6);
+      if (missingSubmitted.length > 0) {
+        const fetchedDetails = await Promise.all(
+          missingSubmitted.map((a) =>
+            tryApiFetch<AnalyticsResponse>(
+              `/api/analytics/${encodeURIComponent(a.id)}?filter=ALL`
+            )
+          )
+        );
+        fetchedDetails.forEach((detail, idx) => {
+          const targetAttempt = missingSubmitted[idx]!;
+          if (detail?.answers?.length) {
+            dbSync.answersByAttemptId[targetAttempt.id] = detail.answers.map(
+              (item) => ({
+                questionId: item.questionId,
+                questionNumber: item.questionNumber,
+                selectedOption: item.selectedOption,
+                isDoubtful: item.isDoubtful,
+                timeSpentSec: item.timeSpentSec,
+                awardedScore: item.awardedScore,
+                isCorrect:
+                  item.category === "TKP" ? null : item.awardedScore === 5,
+              })
+            );
+          }
+        });
+      }
+      saveLocalDb(dbSync);
+    }
+  }
+
+  const db = loadLocalDb();
   const reg =
     SEED_REGULATIONS.find((r) => r.track === db.user.selectedTrack) ??
     SEED_REGULATIONS[0]!;

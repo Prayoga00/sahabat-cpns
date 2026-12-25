@@ -31,6 +31,8 @@ import examStartHandler from '../api/exam/start.js';
 import examSubmitHandler from '../api/exam/submit.js';
 import formationsHandler from '../api/formations/index.js';
 import packagesHandler from '../api/packages/index.js';
+import profileTrackHandler from '../api/profile/track.js';
+import analyticsHandler from '../api/analytics/[attemptId].js';
 import {
   fetchAnalytics,
   hasPersistentApi,
@@ -40,6 +42,14 @@ import {
   submitExam,
   syncExamAnswer,
 } from '../src/app/lib/api-client.js';
+import {
+  fetchCurrentSession,
+  loginDemoAccount,
+  loginWithEmail,
+  logoutPortal,
+  registerAccount,
+} from '../src/app/lib/auth-client.js';
+import { resetAuthScopeForTests } from '../src/app/lib/auth-scope.js';
 import {
   ALL_SEED_QUESTIONS,
   DEFAULT_MANDIRI_PACKAGE_ID,
@@ -878,6 +888,221 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
       expect(regs).toHaveLength(1);
       expect(regs[0]?.pgTwk).toBe(65);
     } finally {
+      resetApiClientCacheForTests();
+      globalThis.fetch = prevFetch;
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+
+  it('Autentikasi Portal HTTP (/api/auth): daftar, login, cookie sesi terverifikasi, isolasi akun, 403/401, dan logout', async () => {
+    const runHttp = async (
+      handler: (rq: VercelRequest, rs: VercelResponse) => Promise<void> | void,
+      input: {
+        method: string;
+        url?: string;
+        query?: Record<string, string>;
+        body?: unknown;
+        cookie?: string;
+      }
+    ) => {
+      const headers = new Map<string, string>();
+      let status = 200;
+      let payload: unknown;
+      const res = {
+        setHeader(k: string, v: string | string[]) {
+          headers.set(k.toLowerCase(), Array.isArray(v) ? v.join('; ') : v);
+          return res;
+        },
+        status(code: number) {
+          status = code;
+          return res;
+        },
+        json(b: unknown) {
+          payload = b;
+          return res;
+        },
+        end() {
+          return res;
+        },
+      } as unknown as VercelResponse;
+
+      await handler(
+        {
+          method: input.method,
+          url: input.url ?? '/api/auth',
+          headers: input.cookie ? { cookie: input.cookie } : {},
+          query: input.query ?? {},
+          body: input.body,
+        } as unknown as VercelRequest,
+        res
+      );
+
+      const rawSetCookie = headers.get('set-cookie') ?? '';
+      const cookiePair = rawSetCookie.split(';')[0] ?? '';
+      return { status, payload, setCookie: rawSetCookie, cookiePair };
+    };
+
+    // 1. Belum login -> authenticated: false
+    const anonCheck = await runHttp(profileTrackHandler, {
+      method: 'GET',
+      query: { action: 'session' },
+    });
+    expect(anonCheck.status).toBe(200);
+    expect((anonCheck.payload as { authenticated: boolean }).authenticated).toBe(false);
+
+    // 2. Daftar User A -> 201 + cookie HttpOnly
+    const regA = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'register',
+        fullName: 'Siti Rahmawati',
+        email: 'siti.asn@example.id',
+        password: 'PasswordKuat2026!',
+      },
+    });
+    expect(regA.status).toBe(201);
+    expect(regA.setCookie).toContain('HttpOnly');
+    expect(regA.cookiePair).toContain('sc_session=');
+    const cookieA = regA.cookiePair;
+
+    // 3. Email duplikat -> 409 CONFLICT
+    const dupA = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'register',
+        fullName: 'Siti Lain',
+        email: 'SITI.ASN@example.id',
+        password: 'PasswordKuat2026!',
+      },
+    });
+    expect(dupA.status).toBe(409);
+
+    // 4. Password salah -> 401 UNAUTHORIZED
+    const badLogin = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'login',
+        email: 'siti.asn@example.id',
+        password: 'SalahPassword',
+      },
+    });
+    expect(badLogin.status).toBe(401);
+
+    // 5. Login valid User A & mulai + kumpulkan Tryout sebagai User A
+    const loginA = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'login',
+        email: 'siti.asn@example.id',
+        password: 'PasswordKuat2026!',
+      },
+    });
+    expect(loginA.status).toBe(200);
+    const startA = await runHttp(examStartHandler, {
+      method: 'POST',
+      cookie: loginA.cookiePair,
+      body: { packageId: DEFAULT_MANDIRI_PACKAGE_ID },
+    });
+    expect(startA.status).toBe(200);
+    const attemptAId = (startA.payload as { attemptId: string }).attemptId;
+
+    const submitA = await runHttp(examSubmitHandler, {
+      method: 'POST',
+      cookie: loginA.cookiePair,
+      body: { attemptId: attemptAId },
+    });
+    expect(submitA.status).toBe(200);
+
+    // 6. Demo user (User B) TIDAK boleh mengakses hasil User A -> 403 FORBIDDEN
+    const loginDemo = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      body: { action: 'demo' },
+    });
+    expect(loginDemo.status).toBe(200);
+
+    const stealAnalytics = await runHttp(analyticsHandler, {
+      method: 'GET',
+      url: `/api/analytics/${attemptAId}`,
+      query: { attemptId: attemptAId, filter: 'ALL' },
+      cookie: loginDemo.cookiePair,
+    });
+    expect(stealAnalytics.status).toBe(403);
+
+    // 7. Pada VERCEL=1 tanpa cookie sesi -> 401 UNAUTHORIZED
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    try {
+      const blocked = await runHttp(examStartHandler, {
+        method: 'POST',
+        body: { packageId: DEFAULT_MANDIRI_PACKAGE_ID },
+      });
+      expect(blocked.status).toBe(401);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    // 8. Logout menghapus cookie
+    const out = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: cookieA,
+      body: { action: 'logout' },
+    });
+    expect(out.status).toBe(200);
+    expect(out.setCookie).toContain('Max-Age=0');
+  });
+
+  it('Fallback lokal Auth Client mengisolasi akun baru vs Akun Demo tanpa tabrakan storage', async () => {
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    const store = new Map<string, string>();
+    const localStorageMock = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+
+    try {
+      (globalThis as unknown as { window?: unknown }).window = {
+        location: { hostname: 'prayoga00.github.io' },
+        localStorage: localStorageMock,
+        setTimeout: globalThis.setTimeout,
+        clearTimeout: globalThis.clearTimeout,
+      };
+      resetApiClientCacheForTests();
+      resetAuthScopeForTests();
+
+      const s0 = await fetchCurrentSession();
+      expect(s0.authenticated).toBe(false);
+
+      const reg = await registerAccount({
+        fullName: 'Peserta Baru',
+        email: 'peserta.baru@cpns.id',
+        password: 'PasswordAman2026!',
+      });
+      expect(reg.user.fullName).toBe('Peserta Baru');
+      const newAttempts = await listAttempts();
+      expect(newAttempts).toHaveLength(0);
+
+      await logoutPortal();
+      await expect(
+        loginWithEmail({ email: 'peserta.baru@cpns.id', password: 'wrong' })
+      ).rejects.toThrow();
+
+      const demo = await loginDemoAccount();
+      expect(demo.user.id).toBe(DEMO_USER_ID);
+      const demoAttempts = await listAttempts();
+      expect(demoAttempts.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      resetAuthScopeForTests();
       resetApiClientCacheForTests();
       globalThis.fetch = prevFetch;
       if (prevWindow === undefined) {

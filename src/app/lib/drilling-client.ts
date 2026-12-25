@@ -4,6 +4,7 @@ import {
   IDEAL_SEC_PER_QUESTION,
 } from "@api/_lib/scoring";
 import { hasPersistentApi, tryApiFetch } from "@/app/lib/api-client";
+import { getScopedStorageKey } from "@/app/lib/auth-scope";
 import { sanitizeQuestions } from "@/app/lib/exam-helpers";
 import {
   ALL_DRILLING_QUESTIONS,
@@ -129,7 +130,9 @@ const CATEGORY_META_STATIC: Record<
 
 function loadDrillingDb(): StoredDrillingDb {
   try {
-    const raw = window.localStorage.getItem(DRILLING_STORAGE_KEY);
+    const raw = window.localStorage.getItem(
+      getScopedStorageKey(DRILLING_STORAGE_KEY)
+    );
     if (!raw) return { sessions: [] };
     const parsed = JSON.parse(raw) as Partial<StoredDrillingDb>;
     return {
@@ -142,7 +145,10 @@ function loadDrillingDb(): StoredDrillingDb {
 
 function saveDrillingDb(db: StoredDrillingDb) {
   try {
-    window.localStorage.setItem(DRILLING_STORAGE_KEY, JSON.stringify(db));
+    window.localStorage.setItem(
+      getScopedStorageKey(DRILLING_STORAGE_KEY),
+      JSON.stringify(db)
+    );
   } catch {
     // Abaikan error kuota penyimpanan
   }

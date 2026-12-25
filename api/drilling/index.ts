@@ -1,4 +1,4 @@
-import { DEMO_USER_ID } from '../../src/data/seed-data.js';
+import { readSessionFromRequest, resolveActorUserId } from '../_lib/auth.js';
 import { withApiHandler } from '../_lib/http.js';
 import {
   abandonDrillingService,
@@ -14,11 +14,6 @@ import {
 } from '../_lib/services.js';
 
 export default withApiHandler(['GET', 'POST'], 'no-store', async (req, res) => {
-  const userId =
-    typeof req.query.userId === 'string' && req.query.userId.trim()
-      ? req.query.userId.trim()
-      : DEMO_USER_ID;
-
   if (req.method === 'GET') {
     const action = typeof req.query.action === 'string' ? req.query.action : 'meta';
 
@@ -27,6 +22,12 @@ export default withApiHandler(['GET', 'POST'], 'no-store', async (req, res) => {
       res.status(200).json(payload);
       return;
     }
+
+    const session = readSessionFromRequest(req);
+    const userId = resolveActorUserId(
+      req,
+      typeof req.query.userId === 'string' ? req.query.userId : undefined
+    );
 
     if (action === 'active') {
       const payload = await getActiveDrillingService(userId);
@@ -43,7 +44,10 @@ export default withApiHandler(['GET', 'POST'], 'no-store', async (req, res) => {
     if (action === 'result') {
       const sessionId =
         typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : '';
-      const payload = await getDrillingResultService(sessionId);
+      const payload = await getDrillingResultService(
+        sessionId,
+        session ? { actorUserId: userId } : undefined
+      );
       res.status(200).json(payload);
       return;
     }
@@ -53,34 +57,40 @@ export default withApiHandler(['GET', 'POST'], 'no-store', async (req, res) => {
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   const action = typeof body.action === 'string' ? body.action : '';
+  const session = readSessionFromRequest(req);
+  const actorUserId = resolveActorUserId(
+    req,
+    typeof body.userId === 'string' ? body.userId : undefined
+  );
+  const deps = session ? { actorUserId } : undefined;
 
   if (action === 'start') {
-    const payload = await startDrillingService(body);
+    const payload = await startDrillingService({ ...body, userId: actorUserId });
     res.status(200).json(payload);
     return;
   }
 
   if (action === 'sync') {
-    const payload = await syncDrillingService(body);
+    const payload = await syncDrillingService(body, deps);
     res.status(200).json(payload);
     return;
   }
 
   if (action === 'index') {
-    const payload = await updateDrillingIndexService(body);
+    const payload = await updateDrillingIndexService(body, deps);
     res.status(200).json(payload);
     return;
   }
 
   if (action === 'abandon') {
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
-    const payload = await abandonDrillingService(sessionId);
+    const payload = await abandonDrillingService(sessionId, deps);
     res.status(200).json(payload);
     return;
   }
 
   if (action === 'submit') {
-    const payload = await submitDrillingService(body);
+    const payload = await submitDrillingService(body, deps);
     res.status(200).json(payload);
     return;
   }

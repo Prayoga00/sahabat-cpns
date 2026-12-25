@@ -4,6 +4,8 @@ import { DEMO_USER_ID } from '../../src/data/seed-data.js';
 import type {
   AnalyticsResponse,
   AnswerReviewFilter,
+  AuthSessionResponse,
+  AuthSuccessResponse,
   FormationsQueryParams,
   FormationsResponse,
   PinFormationResponse,
@@ -50,6 +52,7 @@ export class DomainApiError extends Error {
     public readonly code:
       | 'VALIDATION_ERROR'
       | 'UNAUTHORIZED'
+      | 'FORBIDDEN'
       | 'NOT_FOUND'
       | 'EXAM_EXPIRED'
       | 'ATTEMPT_ALREADY_SUBMITTED'
@@ -145,6 +148,37 @@ export interface ServiceDeps {
   repo?: AppRepository;
   cache?: ExamCacheAdapter;
   now?: () => Date;
+  actorUserId?: string;
+}
+
+const registerAuthSchema = z.object({
+  fullName: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter').max(120),
+  email: z.string().trim().email('Masukkan alamat email yang valid').max(180),
+  password: z
+    .string()
+    .min(8, 'Kata sandi minimal 8 karakter')
+    .max(128, 'Kata sandi maksimal 128 karakter'),
+  educationLevel: z.enum(['SMA_SMK', 'D3', 'D4_S1', 'S2']).optional(),
+  major: z.string().trim().min(2).max(120).optional(),
+});
+
+const loginAuthSchema = z.object({
+  email: z.string().trim().email('Masukkan alamat email yang valid').max(180),
+  password: z.string().min(1, 'Kata sandi wajib diisi').max(128),
+});
+
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email('Masukkan alamat email yang valid').max(180),
+});
+
+function assertOwnership(ownerUserId: string, actorUserId?: string): void {
+  if (actorUserId && ownerUserId !== actorUserId) {
+    throw new DomainApiError(
+      403,
+      'FORBIDDEN',
+      'Anda tidak memiliki akses ke sesi milik akun lain'
+    );
+  }
 }
 
 async function resolveDeps(deps?: ServiceDeps) {
@@ -360,6 +394,7 @@ export async function syncAnswerService(
   if (!attempt) {
     throw new DomainApiError(404, 'NOT_FOUND', 'Sesi ujian tidak ditemukan');
   }
+  assertOwnership(attempt.userId, deps?.actorUserId);
   if (attempt.status !== 'IN_PROGRESS') {
     throw new DomainApiError(409, 'ATTEMPT_ALREADY_SUBMITTED', 'Sesi ujian sudah diselesaikan');
   }
@@ -446,6 +481,7 @@ export async function submitExamService(
   if (!attempt) {
     throw new DomainApiError(404, 'NOT_FOUND', 'Sesi ujian tidak ditemukan');
   }
+  assertOwnership(attempt.userId, deps?.actorUserId);
   if (attempt.status !== 'IN_PROGRESS') {
     throw new DomainApiError(
       409,
@@ -557,6 +593,7 @@ export async function getAnalyticsService(
   if (!attempt) {
     throw new DomainApiError(404, 'NOT_FOUND', 'Hasil tryout tidak ditemukan');
   }
+  assertOwnership(attempt.userId, deps?.actorUserId);
   if (attempt.status === 'IN_PROGRESS') {
     throw new DomainApiError(
       409,
@@ -680,6 +717,176 @@ export async function unpinFormationService(
       isPrimary: p.pin.isPrimary,
       formation: p.formation,
     })),
+  };
+}
+
+export async function getAuthSessionService(
+  userId: string | null,
+  deps?: ServiceDeps
+): Promise<AuthSessionResponse> {
+  const { repo } = await resolveDeps(deps);
+  const authMode = repo.mode === 'local' ? 'local' : 'supabase';
+  if (!userId) {
+    return {
+      authenticated: false,
+      user: null,
+      appliedRegulation: null,
+      authMode,
+    };
+  }
+
+  const user = await repo.getUserById(userId);
+  if (!user) {
+    return {
+      authenticated: false,
+      user: null,
+      appliedRegulation: null,
+      authMode,
+    };
+  }
+
+  const appliedRegulation =
+    (await repo.getRegulationByTrack(user.selectedTrack)) ??
+    (await repo.getRegulationByTrack('UMUM'));
+
+  return {
+    authenticated: true,
+    user,
+    appliedRegulation,
+    authMode,
+  };
+}
+
+export async function registerAuthService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<AuthSuccessResponse> {
+  const parsed = registerAuthSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    const firstMsg =
+      parsed.error.issues[0]?.message ?? 'Data pendaftaran akun tidak valid';
+    throw new DomainApiError(400, 'VALIDATION_ERROR', firstMsg, parsed.error.flatten());
+  }
+
+  const { repo } = await resolveDeps(deps);
+  try {
+    const user = await repo.registerAuthAccount({
+      fullName: parsed.data.fullName,
+      email: parsed.data.email.toLowerCase(),
+      password: parsed.data.password,
+      educationLevel: parsed.data.educationLevel,
+      major: parsed.data.major,
+    });
+    const appliedRegulation =
+      (await repo.getRegulationByTrack(user.selectedTrack)) ??
+      (await repo.getRegulationByTrack('UMUM'));
+    if (!appliedRegulation) {
+      throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
+    }
+    return {
+      authenticated: true,
+      user,
+      appliedRegulation,
+      isNewUser: true,
+    };
+  } catch (err) {
+    if (err instanceof DomainApiError) throw err;
+    if (err instanceof Error) {
+      if (err.message === 'EMAIL_ALREADY_EXISTS') {
+        throw new DomainApiError(
+          409,
+          'CONFLICT',
+          'Email sudah terdaftar. Silakan masuk dengan akun Anda.'
+        );
+      }
+      if (err.message.startsWith('VALIDATION_ERROR:')) {
+        throw new DomainApiError(
+          400,
+          'VALIDATION_ERROR',
+          err.message.slice('VALIDATION_ERROR:'.length) || 'Data pendaftaran tidak valid'
+        );
+      }
+    }
+    throw err;
+  }
+}
+
+export async function loginAuthService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<AuthSuccessResponse> {
+  const parsed = loginAuthSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    const firstMsg =
+      parsed.error.issues[0]?.message ?? 'Email dan kata sandi wajib diisi';
+    throw new DomainApiError(400, 'VALIDATION_ERROR', firstMsg, parsed.error.flatten());
+  }
+
+  const { repo } = await resolveDeps(deps);
+  try {
+    const user = await repo.authenticateWithPassword(
+      parsed.data.email.toLowerCase(),
+      parsed.data.password
+    );
+    const appliedRegulation =
+      (await repo.getRegulationByTrack(user.selectedTrack)) ??
+      (await repo.getRegulationByTrack('UMUM'));
+    if (!appliedRegulation) {
+      throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
+    }
+    return {
+      authenticated: true,
+      user,
+      appliedRegulation,
+    };
+  } catch (err) {
+    if (err instanceof DomainApiError) throw err;
+    if (err instanceof Error && err.message === 'INVALID_CREDENTIALS') {
+      throw new DomainApiError(
+        401,
+        'UNAUTHORIZED',
+        'Email atau kata sandi tidak sesuai.'
+      );
+    }
+    throw err;
+  }
+}
+
+export async function loginDemoAuthService(
+  deps?: ServiceDeps
+): Promise<AuthSuccessResponse> {
+  const { repo } = await resolveDeps(deps);
+  const user = await repo.loginDemoAccount();
+  const appliedRegulation =
+    (await repo.getRegulationByTrack(user.selectedTrack)) ??
+    (await repo.getRegulationByTrack('UMUM'));
+  if (!appliedRegulation) {
+    throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
+  }
+  return {
+    authenticated: true,
+    user,
+    appliedRegulation,
+  };
+}
+
+export async function forgotPasswordService(
+  rawInput: unknown,
+  redirectTo?: string,
+  deps?: ServiceDeps
+): Promise<{ ok: true; message: string }> {
+  const parsed = forgotPasswordSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    const firstMsg =
+      parsed.error.issues[0]?.message ?? 'Masukkan alamat email yang valid';
+    throw new DomainApiError(400, 'VALIDATION_ERROR', firstMsg);
+  }
+  const { repo } = await resolveDeps(deps);
+  await repo.requestPasswordReset(parsed.data.email.toLowerCase(), redirectTo);
+  return {
+    ok: true,
+    message:
+      'Jika email terdaftar pada portal, tautan pemulihan kata sandi telah diproses.',
   };
 }
 
@@ -1078,6 +1285,15 @@ export async function syncDrillingService(
   }
 
   const { repo, now } = await resolveDeps(deps);
+  if (deps?.actorUserId) {
+    const existingSession = await repo.getDrillingSessionRecordById(
+      parsed.data.sessionId
+    );
+    if (!existingSession) {
+      throw new DomainApiError(404, 'NOT_FOUND', 'Sesi drilling tidak ditemukan');
+    }
+    assertOwnership(existingSession.userId, deps.actorUserId);
+  }
   const syncedAt = now().toISOString();
   const draft: DraftAnswer = {
     questionId: parsed.data.questionId,
@@ -1104,6 +1320,15 @@ export async function updateDrillingIndexService(
     throw new DomainApiError(400, 'VALIDATION_ERROR', 'Index soal tidak valid');
   }
   const { repo } = await resolveDeps(deps);
+  if (deps?.actorUserId) {
+    const existingSession = await repo.getDrillingSessionRecordById(
+      parsed.data.sessionId
+    );
+    if (!existingSession) {
+      throw new DomainApiError(404, 'NOT_FOUND', 'Sesi drilling tidak ditemukan');
+    }
+    assertOwnership(existingSession.userId, deps.actorUserId);
+  }
   await repo.updateDrillingIndexRecord(
     parsed.data.sessionId,
     parsed.data.currentIndex
@@ -1119,6 +1344,13 @@ export async function abandonDrillingService(
     throw new DomainApiError(400, 'VALIDATION_ERROR', 'sessionId wajib diisi');
   }
   const { repo } = await resolveDeps(deps);
+  if (deps?.actorUserId) {
+    const existingSession = await repo.getDrillingSessionRecordById(sessionId);
+    if (!existingSession) {
+      throw new DomainApiError(404, 'NOT_FOUND', 'Sesi drilling tidak ditemukan');
+    }
+    assertOwnership(existingSession.userId, deps.actorUserId);
+  }
   await repo.abandonDrillingSessionRecord(sessionId);
   return { ok: true };
 }
@@ -1251,6 +1483,7 @@ export async function submitDrillingService(
   if (!stored) {
     throw new DomainApiError(404, 'NOT_FOUND', 'Sesi drilling tidak ditemukan');
   }
+  assertOwnership(stored.userId, deps?.actorUserId);
 
   const questions = await repo.listQuestionsByIds(
     stored.questionRefs.map((r) => r.questionId)
@@ -1317,6 +1550,7 @@ export async function getDrillingResultService(
   if (!stored || stored.status !== 'SUBMITTED') {
     throw new DomainApiError(404, 'NOT_FOUND', 'Hasil sesi drilling tidak ditemukan');
   }
+  assertOwnership(stored.userId, deps?.actorUserId);
 
   const questions = await repo.listQuestionsByIds(
     stored.questionRefs.map((r) => r.questionId)

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BarChart3,
@@ -10,6 +10,7 @@ import {
   History,
   Layers,
   LayoutDashboard,
+  LogOut,
   Moon,
   Play,
   ShieldCheck,
@@ -18,8 +19,11 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { fetchProfile, fetchRegulations } from "@/app/lib/api-client";
+import { logoutPortal } from "@/app/lib/auth-client";
+import { getActiveScopeUser } from "@/app/lib/auth-scope";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -360,8 +364,11 @@ interface AppLayoutProps {
 
 export function AppLayout({ children }: AppLayoutProps) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { resolvedTheme, setTheme } = useTheme();
   const [tryoutSubOpen, setTryoutSubOpen] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const isTryoutSubPage =
     location.pathname.startsWith("/tryout/bundling") ||
     location.pathname.startsWith("/tryout/riwayat") ||
@@ -402,6 +409,13 @@ export function AppLayout({ children }: AppLayoutProps) {
     staleTime: 60_000,
   });
 
+  const scopeUser = getActiveScopeUser();
+  const displayName = profileData?.fullName ?? scopeUser?.fullName ?? "Peserta CPNS";
+  const displayEmail = profileData?.email ?? scopeUser?.email ?? "";
+  const displaySubtitle =
+    profileData?.major ??
+    (displayEmail || "Calon ASN 2026");
+
   const activeTrack = profileData?.selectedTrack ?? "UMUM";
   const activeReg = regulationsData?.regulations.find(
     (r) => r.track === activeTrack
@@ -413,6 +427,19 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === "dark" ? "light" : "dark");
+  };
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await logoutPortal();
+      queryClient.clear();
+      toast.success("Anda telah keluar dari portal.");
+      navigate("/login", { replace: true });
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   return (
@@ -539,17 +566,17 @@ export function AppLayout({ children }: AppLayoutProps) {
             <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-card p-2.5 shadow-xs">
               <Avatar className="size-9 shrink-0">
                 <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
-                  {getInitials(profileData?.fullName ?? "Raka Pratama")}
+                  {getInitials(displayName)}
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-xs font-bold text-foreground">
-                    {profileData?.fullName ?? "Raka Pratama"}
+                    {displayName}
                   </span>
                 </div>
                 <p className="truncate text-[11px] font-medium text-muted-foreground">
-                  {profileData?.major ?? "Calon ASN 2026"}
+                  {displaySubtitle}
                 </p>
               </div>
             </div>
@@ -576,12 +603,12 @@ export function AppLayout({ children }: AppLayoutProps) {
               <TooltipTrigger asChild>
                 <Link
                   to="/onboarding"
-                  aria-label={`${profileData?.fullName ?? "Raka Pratama"} — ${trackLabel} (${durationMinutes} menit)`}
+                  aria-label={`${displayName} — ${trackLabel} (${durationMinutes} menit)`}
                   className="relative flex size-11 items-center justify-center rounded-xl transition-colors hover:bg-sidebar-accent focus-visible:ring-2"
                 >
                   <Avatar className="size-8 border border-sidebar-border shadow-xs">
                     <AvatarFallback className="bg-primary text-[11px] font-bold text-primary-foreground">
-                      {getInitials(profileData?.fullName ?? "Raka Pratama")}
+                      {getInitials(displayName)}
                     </AvatarFallback>
                   </Avatar>
                   <span
@@ -591,7 +618,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 </Link>
               </TooltipTrigger>
               <TooltipContent side="right" align="center">
-                <p className="font-semibold">{profileData?.fullName ?? "Raka Pratama"}</p>
+                <p className="font-semibold">{displayName}</p>
                 <p className="text-[11px] opacity-85">
                   {trackLabel} · {durationMinutes} mnt
                 </p>
@@ -610,6 +637,19 @@ export function AppLayout({ children }: AppLayoutProps) {
                   <ArrowLeft />
                   <span>Beranda Publik</span>
                 </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                type="button"
+                tooltip="Keluar Portal"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                aria-label="Keluar dari Portal"
+                className="rounded-xl font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <LogOut />
+                <span>{isLoggingOut ? "Keluar..." : "Keluar Portal"}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -679,6 +719,58 @@ export function AppLayout({ children }: AppLayoutProps) {
                 </Link>
               </Button>
             )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={`Menu akun ${displayName}`}
+                  className="h-10 gap-2 rounded-xl bg-card px-2.5 shadow-xs"
+                >
+                  <Avatar className="size-6">
+                    <AvatarFallback className="bg-primary text-[10px] font-bold text-primary-foreground">
+                      {getInitials(displayName)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="hidden max-w-28 truncate text-xs font-semibold lg:inline">
+                    {displayName}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="space-y-0.5">
+                  <p className="truncate text-xs font-bold">{displayName}</p>
+                  {displayEmail && (
+                    <p className="truncate text-[11px] font-normal text-muted-foreground">
+                      {displayEmail}
+                    </p>
+                  )}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to="/onboarding" className="flex items-center gap-2">
+                    <Compass className="size-4" />
+                    <span>Kalibrasi Jalur</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href={resolvePublicUrl("")} className="flex items-center gap-2">
+                    <ArrowLeft className="size-4" />
+                    <span>Beranda Publik</span>
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={isLoggingOut}
+                  onClick={handleLogout}
+                  className="flex items-center gap-2 text-destructive focus:text-destructive"
+                >
+                  <LogOut className="size-4" />
+                  <span>{isLoggingOut ? "Keluar..." : "Keluar Portal"}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 

@@ -75,6 +75,7 @@ const server = createServer(async (req, res) => {
 
   const routes: Record<string, (rq: VercelRequest, rs: VercelResponse) => Promise<void> | void> = {
     '/api/health': healthHandler,
+    '/api/auth': profileTrackHandler,
     '/api/regulations': regulationsHandler,
     '/api/profile/track': profileTrackHandler,
     '/api/materials': materialsHandler,

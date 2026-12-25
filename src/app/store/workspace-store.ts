@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getScopedStorageKey } from "@/app/lib/auth-scope";
 
 const STORE_KEY = "sahabat_cpns_ui_state_v1";
 
@@ -8,9 +9,9 @@ interface PersistedUiState {
   bookmarkedMaterialIds: string[];
 }
 
-function readInitialState(): PersistedUiState {
+function readStateForKey(key: string): PersistedUiState {
   try {
-    const raw = window.localStorage.getItem(STORE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) {
       return {
         activeAttemptId: null,
@@ -37,7 +38,7 @@ function readInitialState(): PersistedUiState {
 
 function persistState(state: PersistedUiState) {
   try {
-    window.localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(getScopedStorageKey(STORE_KEY), JSON.stringify(state));
   } catch {
     // Ignore storage quota errors in private browsing
   }
@@ -47,9 +48,11 @@ interface WorkspaceStore extends PersistedUiState {
   setActiveAttemptId: (attemptId: string | null) => void;
   setLastAnalyticsAttemptId: (attemptId: string | null) => void;
   toggleBookmark: (materialId: string) => boolean;
+  syncScopeFromSession: () => void;
+  clearSessionTransientState: () => void;
 }
 
-const initial = readInitialState();
+const initial = readStateForKey(getScopedStorageKey(STORE_KEY));
 
 export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   activeAttemptId: initial.activeAttemptId,
@@ -89,5 +92,18 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       bookmarkedMaterialIds: next,
     });
     return !exists;
+  },
+
+  syncScopeFromSession: () => {
+    const scoped = readStateForKey(getScopedStorageKey(STORE_KEY));
+    set(scoped);
+  },
+
+  clearSessionTransientState: () => {
+    set({
+      activeAttemptId: null,
+      lastAnalyticsAttemptId: null,
+      bookmarkedMaterialIds: ["mat-twk-pancasila-01", "mat-tiu-silogisme-01"],
+    });
   },
 }));

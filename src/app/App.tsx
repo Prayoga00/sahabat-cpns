@@ -1,11 +1,15 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { type ReactNode, useEffect } from "react";
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AppLayout } from "@/app/components/AppLayout";
+import { fetchCurrentSession } from "@/app/lib/auth-client";
+import { setActiveScopeUser, subscribeUnauthorized } from "@/app/lib/auth-scope";
 import { AnalyticsPage } from "@/app/pages/AnalyticsPage";
 import { DashboardPage } from "@/app/pages/DashboardPage";
 import { DrillingPage } from "@/app/pages/DrillingPage";
 import { FormationsPage } from "@/app/pages/FormationsPage";
+import { LoginPage } from "@/app/pages/LoginPage";
 import { MateriPage } from "@/app/pages/MateriPage";
 import { OnboardingPage } from "@/app/pages/OnboardingPage";
 import { TryoutBundlePage } from "@/app/pages/TryoutBundlePage";
@@ -14,6 +18,7 @@ import { TryoutPage } from "@/app/pages/TryoutPage";
 import { TryoutPembahasanPage } from "@/app/pages/TryoutPembahasanPage";
 import { TryoutResultPage } from "@/app/pages/TryoutResultPage";
 import { Toaster } from "@/components/ui/sonner";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const queryClient = new QueryClient({
@@ -24,6 +29,73 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function buildLoginRedirectUrl(
+  pathname: string,
+  search: string,
+  expired = false
+): string {
+  const params = new URLSearchParams();
+  const fullTarget = `${pathname}${search}`;
+  if (fullTarget && fullTarget !== "/login" && fullTarget !== "/register") {
+    params.set("redirect", fullTarget);
+  }
+  if (expired) {
+    params.set("expired", "1");
+  }
+  const qs = params.toString();
+  return qs ? `/login?${qs}` : "/login";
+}
+
+function PortalAuthGuard({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  const { data: session, isLoading } = useQuery({
+    queryKey: ["auth-session"],
+    queryFn: fetchCurrentSession,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  useEffect(() => {
+    return subscribeUnauthorized(() => {
+      setActiveScopeUser(null);
+      qc.setQueryData(["auth-session"], {
+        authenticated: false,
+        user: null,
+        appliedRegulation: null,
+        authMode: "supabase",
+      });
+      navigate(buildLoginRedirectUrl(location.pathname, location.search, true), {
+        replace: true,
+      });
+    });
+  }, [location.pathname, location.search, navigate, qc]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center gap-3 p-6">
+        <Spinner className="size-6 text-primary" />
+        <p className="text-sm font-medium text-muted-foreground">
+          Memeriksa sesi akun portal...
+        </p>
+      </div>
+    );
+  }
+
+  if (!session?.authenticated) {
+    return (
+      <Navigate
+        to={buildLoginRedirectUrl(location.pathname, location.search)}
+        replace
+      />
+    );
+  }
+
+  return <AppLayout>{children}</AppLayout>;
+}
 
 export function App() {
   return (
@@ -36,40 +108,52 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delayDuration={200}>
           <HashRouter>
-            <AppLayout>
-              <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/onboarding" element={<OnboardingPage />} />
-                <Route path="/materi" element={<MateriPage />} />
-                <Route path="/materi/:slug" element={<MateriPage />} />
-                <Route path="/tryout" element={<TryoutPage />} />
-                <Route
-                  path="/tryout/bundling/:bundleId"
-                  element={<TryoutBundlePage />}
-                />
-                <Route path="/tryout/riwayat" element={<TryoutHistoryPage />} />
-                <Route path="/tryout/hasil/:packageId" element={<TryoutResultPage />} />
-                <Route
-                  path="/tryout/hasil/:packageId/:attemptId"
-                  element={<TryoutResultPage />}
-                />
-                <Route
-                  path="/tryout/pembahasan/:attemptId"
-                  element={<TryoutPembahasanPage />}
-                />
-                <Route path="/tryout/:packageId" element={<TryoutPage />} />
-                <Route path="/drilling" element={<DrillingPage />} />
-                <Route path="/drilling/:sessionId" element={<DrillingPage />} />
-                <Route path="/analisa" element={<AnalyticsPage />} />
-                <Route path="/analisa/:attemptId" element={<AnalyticsPage />} />
-                <Route path="/formasi" element={<FormationsPage />} />
-                <Route
-                  path="*"
-                  element={<Navigate to="/dashboard" replace />}
-                />
-              </Routes>
-            </AppLayout>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<LoginPage />} />
+              <Route
+                path="/*"
+                element={
+                  <PortalAuthGuard>
+                    <Routes>
+                      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                      <Route path="/dashboard" element={<DashboardPage />} />
+                      <Route path="/onboarding" element={<OnboardingPage />} />
+                      <Route path="/materi" element={<MateriPage />} />
+                      <Route path="/materi/:slug" element={<MateriPage />} />
+                      <Route path="/tryout" element={<TryoutPage />} />
+                      <Route
+                        path="/tryout/bundling/:bundleId"
+                        element={<TryoutBundlePage />}
+                      />
+                      <Route path="/tryout/riwayat" element={<TryoutHistoryPage />} />
+                      <Route
+                        path="/tryout/hasil/:packageId"
+                        element={<TryoutResultPage />}
+                      />
+                      <Route
+                        path="/tryout/hasil/:packageId/:attemptId"
+                        element={<TryoutResultPage />}
+                      />
+                      <Route
+                        path="/tryout/pembahasan/:attemptId"
+                        element={<TryoutPembahasanPage />}
+                      />
+                      <Route path="/tryout/:packageId" element={<TryoutPage />} />
+                      <Route path="/drilling" element={<DrillingPage />} />
+                      <Route path="/drilling/:sessionId" element={<DrillingPage />} />
+                      <Route path="/analisa" element={<AnalyticsPage />} />
+                      <Route path="/analisa/:attemptId" element={<AnalyticsPage />} />
+                      <Route path="/formasi" element={<FormationsPage />} />
+                      <Route
+                        path="*"
+                        element={<Navigate to="/dashboard" replace />}
+                      />
+                    </Routes>
+                  </PortalAuthGuard>
+                }
+              />
+            </Routes>
           </HashRouter>
           <Toaster position="bottom-right" richColors closeButton />
         </TooltipProvider>

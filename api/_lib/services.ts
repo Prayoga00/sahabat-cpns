@@ -48,6 +48,7 @@ import {
   IDEAL_SEC_PER_QUESTION,
   NETWORK_GRACE_MS,
 } from './scoring.js';
+import { renderQrDataUrl } from './totp.js';
 
 export class DomainApiError extends Error {
   constructor(
@@ -1079,10 +1080,18 @@ export async function enrollMfaTotpService(
   const { repo } = await resolveDeps(deps);
   try {
     const res = await repo.enrollMfaTotp(input);
+    const trimmedQr = (res.qrCode ?? '').trim();
+    const normalizedQr = trimmedQr.startsWith('data:image/')
+      ? trimmedQr
+      : trimmedQr.startsWith('<svg')
+        ? `data:image/svg+xml;utf8,${encodeURIComponent(trimmedQr)}`
+        : res.uri
+          ? await renderQrDataUrl(res.uri)
+          : '';
     return {
       enroll: {
         factorId: res.factorId,
-        qrCode: res.qrCode,
+        qrCode: normalizedQr,
         secret: res.secret,
         uri: res.uri,
         friendlyName: res.friendlyName,

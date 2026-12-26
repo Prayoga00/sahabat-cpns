@@ -321,17 +321,19 @@ function TryoutLobby() {
                     </div>
                   </CardContent>
 
-                  <CardFooter className="grid grid-cols-2 gap-2 border-t bg-muted/25 p-3.5">
+                  <CardFooter className="mt-auto grid grid-cols-2 gap-2.5 border-t bg-muted/30 p-4">
                     <Button
                       type="button"
                       variant="outline"
-                      size="sm"
-                      className="min-w-0 bg-card"
+                      className="min-h-10 min-w-0 rounded-xl bg-card px-3.5 font-semibold"
                       onClick={() => setSeriesFilter(bundle.id)}
                     >
                       Filter Tab
                     </Button>
-                    <Button asChild size="sm" className="min-w-0">
+                    <Button
+                      asChild
+                      className="min-h-10 min-w-0 rounded-xl px-3.5 font-bold"
+                    >
                       <Link to={`/tryout/bundling/${bundle.slug}`}>
                         Buka Seri
                         <ArrowRight data-icon="inline-end" />

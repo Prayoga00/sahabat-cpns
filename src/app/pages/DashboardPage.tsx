@@ -579,7 +579,7 @@ export function DashboardPage() {
           return (
             <Card
               key={pkg.id}
-              className="flex flex-col overflow-hidden rounded-2xl p-0 shadow-sm"
+              className="flex flex-col gap-0 overflow-hidden rounded-2xl p-0 shadow-sm"
             >
               <div
                 className={cn(
@@ -602,18 +602,20 @@ export function DashboardPage() {
                 </h3>
               </div>
 
-              <CardContent className="flex flex-col gap-3 pt-4">
-                <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                  <span>{pkg.totalQuestions} Soal (TWK/TIU/TKP)</span>
-                  <span className="font-mono font-semibold text-foreground">
-                    {durationMinutes} mnt
-                  </span>
+              <CardContent className="flex flex-1 flex-col justify-between gap-3.5 p-5">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                    <span>{pkg.totalQuestions} Soal (TWK/TIU/TKP)</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {durationMinutes} mnt
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {pkg.description}
+                  </p>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {pkg.description}
-                </p>
                 {lastAttempt ? (
-                  <div className="flex items-center justify-between rounded-xl border bg-muted/40 px-3 py-2 text-xs tabular-nums">
+                  <div className="flex items-center justify-between rounded-xl border bg-muted/40 px-3.5 py-2.5 text-xs tabular-nums">
                     <span className="text-muted-foreground">Skor Terakhir</span>
                     <span className="font-mono font-bold text-foreground">
                       {lastAttempt.totalScore} / 550 ·{" "}
@@ -621,7 +623,7 @@ export function DashboardPage() {
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between rounded-xl border border-dashed bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
+                  <div className="flex items-center justify-between rounded-xl border border-dashed bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
                     <span>Status Paket</span>
                     <span className="font-medium text-foreground">
                       Siap Dikerjakan
@@ -630,7 +632,7 @@ export function DashboardPage() {
                 )}
               </CardContent>
 
-              <CardFooter className="mt-auto p-4 pt-0">
+              <CardFooter className="mt-auto border-t bg-muted/30 p-4 sm:p-5">
                 <Button
                   type="button"
                   onClick={() =>
@@ -645,7 +647,7 @@ export function DashboardPage() {
                     })
                   }
                   className={cn(
-                    "min-h-10 w-full rounded-xl font-bold",
+                    "min-h-11 w-full rounded-xl px-5 font-bold shadow-xs",
                     isMandiri &&
                       "bg-success text-success-foreground hover:bg-success/90"
                   )}
@@ -659,8 +661,8 @@ export function DashboardPage() {
         })}
 
         {/* 3rd Card: Top Weak / Priority 2026 Sub-topics */}
-        <Card className="flex flex-col justify-between rounded-2xl shadow-sm md:col-span-2 lg:col-span-1">
-          <CardHeader className="pb-3">
+        <Card className="flex flex-col gap-0 overflow-hidden rounded-2xl p-0 shadow-sm md:col-span-2 lg:col-span-1">
+          <CardHeader className="p-5 pb-3">
             <div className="flex items-center justify-between gap-2">
               <Badge variant="outline">Rekomendasi Belajar</Badge>
               <Flame className="size-4 text-primary" />
@@ -674,7 +676,7 @@ export function DashboardPage() {
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-2">
+          <CardContent className="flex flex-1 flex-col gap-2 px-5 pt-1 pb-5">
             {priorityTopics.map((topic) => (
               <Link
                 key={topic.topicId}
@@ -694,24 +696,24 @@ export function DashboardPage() {
             ))}
           </CardContent>
 
-          <CardFooter className="grid grid-cols-2 gap-2 pt-0">
+          <CardFooter className="mt-auto grid grid-cols-1 gap-2.5 border-t bg-muted/30 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-1 xl:grid-cols-2">
             <Button
               asChild
               variant="outline"
-              className="min-h-10 w-full rounded-xl font-semibold"
+              className="min-h-11 w-full min-w-0 rounded-xl bg-card px-3.5 text-xs font-semibold sm:text-sm"
             >
               <Link to="/materi">
                 <BookOpen data-icon="inline-start" />
-                26 Modul Materi
+                <span className="truncate">26 Modul Materi</span>
               </Link>
             </Button>
             <Button
               asChild
-              className="min-h-10 w-full rounded-xl font-bold"
+              className="min-h-11 w-full min-w-0 rounded-xl px-3.5 text-xs font-bold shadow-xs sm:text-sm"
             >
               <Link to="/drilling">
                 <Target data-icon="inline-start" />
-                Drilling Soal
+                <span className="truncate">Drilling Soal</span>
               </Link>
             </Button>
           </CardFooter>

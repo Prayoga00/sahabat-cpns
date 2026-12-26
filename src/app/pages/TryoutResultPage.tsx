@@ -582,8 +582,8 @@ export function TryoutResultPage() {
           )}
 
           {firstAttempt && !showTwoCards && (
-            <Card className="rounded-2xl border-dashed bg-muted/25 shadow-none">
-              <CardHeader className="pb-2">
+            <Card className="flex flex-col gap-0 overflow-hidden rounded-2xl border-dashed bg-muted/25 p-0 shadow-none">
+              <CardHeader className="p-5 pb-3">
                 <CardTitle className="text-sm font-bold">
                   Ingin Mengukur Progres Nilai?
                 </CardTitle>
@@ -593,11 +593,11 @@ export function TryoutResultPage() {
                   Pertama dan Nilai Terbaru pada halaman ini.
                 </CardDescription>
               </CardHeader>
-              <CardFooter className="pt-2">
+              <CardFooter className="mt-auto border-t bg-muted/30 p-4 sm:p-5">
                 <Button
                   type="button"
                   variant="outline"
-                  className="w-full bg-card"
+                  className="min-h-10 w-full rounded-xl bg-card px-4 font-semibold"
                   onClick={() => setBriefingOpen(true)}
                 >
                   <RotateCcw data-icon="inline-start" />

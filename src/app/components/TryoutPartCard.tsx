@@ -55,7 +55,7 @@ export function TryoutPartCard({
     : getTryoutModeLabel(pkg.mode);
 
   return (
-    <Card className="flex min-w-0 flex-col overflow-hidden rounded-2xl p-0 shadow-sm">
+    <Card className="flex min-w-0 flex-col gap-0 overflow-hidden rounded-2xl p-0 shadow-sm">
       <div
         className={cn(
           "flex flex-col gap-2",
@@ -87,7 +87,7 @@ export function TryoutPartCard({
       </div>
 
       <CardContent
-        className={cn("flex flex-col gap-3", compact ? "p-4" : "pt-4")}
+        className={cn("flex flex-1 flex-col gap-3", compact ? "p-4" : "p-5")}
       >
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border bg-muted/35 p-2">
@@ -148,7 +148,7 @@ export function TryoutPartCard({
         )}
       </CardContent>
 
-      <CardFooter className="mt-auto flex items-center gap-2 border-t bg-muted/30 p-3.5 sm:p-4">
+      <CardFooter className="mt-auto flex items-center gap-2.5 border-t bg-muted/30 p-4 sm:p-5">
         {inProgress ? (
           <Button
             type="button"

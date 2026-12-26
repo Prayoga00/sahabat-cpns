@@ -35,10 +35,35 @@ export interface ApiErrorResponse {
 // EPIC 0: AUTENTIKASI PORTAL PESERTA
 // ============================================================================
 
-export type AuthActionType = 'login' | 'register' | 'demo' | 'logout' | 'forgot';
+export type AuthActionType =
+  | 'login'
+  | 'register'
+  | 'demo'
+  | 'logout'
+  | 'forgot'
+  | 'oauthGoogleUrl'
+  | 'oauthExchange'
+  | 'mfaEnroll'
+  | 'mfaVerify'
+  | 'mfaUnenroll'
+  | 'mfaStatus';
+
+export interface AuthMfaFactorInfo {
+  id: string;
+  friendlyName: string;
+  status: 'verified' | 'unverified';
+  createdAt: string;
+}
 
 export interface AuthSessionResponse {
   authenticated: boolean;
+  mfaRequired?: boolean;
+  mfaFactorId?: string | null;
+  pendingEmail?: string | null;
+  aal?: 'aal1' | 'aal2';
+  mfaEnabled?: boolean;
+  mfaFactors?: AuthMfaFactorInfo[];
+  googleOAuthEnabled?: boolean;
   user: UserProfileRecord | null;
   appliedRegulation: ExamRegulationRecord | null;
   authMode: 'supabase' | 'local';
@@ -66,9 +91,36 @@ export interface AuthForgotPasswordRequest {
 
 export interface AuthSuccessResponse {
   authenticated: true;
+  mfaRequired?: false;
+  aal?: 'aal1' | 'aal2';
+  mfaEnabled?: boolean;
   user: UserProfileRecord;
   appliedRegulation: ExamRegulationRecord;
   isNewUser?: boolean;
+}
+
+export interface AuthMfaChallengeResponse {
+  authenticated: false;
+  mfaRequired: true;
+  mfaFactorId: string;
+  pendingEmail: string;
+  aal: 'aal1';
+}
+
+export type AuthLoginOutcome = AuthSuccessResponse | AuthMfaChallengeResponse;
+
+export interface AuthMfaEnrollResponse {
+  factorId: string;
+  qrCode: string;
+  secret: string;
+  uri: string;
+  friendlyName: string;
+}
+
+export interface AuthOAuthUrlResponse {
+  enabled: boolean;
+  url?: string;
+  message?: string;
 }
 
 // ============================================================================

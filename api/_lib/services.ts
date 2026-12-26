@@ -4,6 +4,9 @@ import { DEMO_USER_ID } from '../../src/data/seed-data.js';
 import type {
   AnalyticsResponse,
   AnswerReviewFilter,
+  AuthLoginOutcome,
+  AuthMfaEnrollResponse,
+  AuthOAuthUrlResponse,
   AuthSessionResponse,
   AuthSuccessResponse,
   FormationsQueryParams,
@@ -720,37 +723,83 @@ export async function unpinFormationService(
   };
 }
 
+export interface ServiceAuthResultMeta {
+  accessToken?: string;
+  refreshToken?: string;
+  mfaFactorId?: string | null;
+}
+
 export async function getAuthSessionService(
-  userId: string | null,
+  sessionInput:
+    | string
+    | null
+    | {
+        uid: string;
+        email: string;
+        mfa?: boolean;
+        fid?: string;
+        aal?: 'aal1' | 'aal2';
+      },
   deps?: ServiceDeps
 ): Promise<AuthSessionResponse> {
   const { repo } = await resolveDeps(deps);
   const authMode = repo.mode === 'local' ? 'local' : 'supabase';
-  if (!userId) {
+  const capabilities = await repo
+    .getAuthCapabilities()
+    .catch(() => ({ googleOAuthEnabled: false, mfaTotpEnabled: true }));
+
+  if (!sessionInput) {
     return {
       authenticated: false,
+      googleOAuthEnabled: capabilities.googleOAuthEnabled,
       user: null,
       appliedRegulation: null,
       authMode,
     };
   }
 
-  const user = await repo.getUserById(userId);
+  const parsedSession =
+    typeof sessionInput === 'string'
+      ? { uid: sessionInput, email: '', mfa: false, fid: undefined, aal: 'aal1' as const }
+      : sessionInput;
+
+  if (parsedSession.mfa && parsedSession.fid) {
+    return {
+      authenticated: false,
+      mfaRequired: true,
+      mfaFactorId: parsedSession.fid,
+      pendingEmail: parsedSession.email,
+      googleOAuthEnabled: capabilities.googleOAuthEnabled,
+      user: null,
+      appliedRegulation: null,
+      authMode,
+    };
+  }
+
+  const user = await repo.getUserById(parsedSession.uid);
   if (!user) {
     return {
       authenticated: false,
+      googleOAuthEnabled: capabilities.googleOAuthEnabled,
       user: null,
       appliedRegulation: null,
       authMode,
     };
   }
 
-  const appliedRegulation =
-    (await repo.getRegulationByTrack(user.selectedTrack)) ??
-    (await repo.getRegulationByTrack('UMUM'));
+  const [appliedRegulation, mfaStatus] = await Promise.all([
+    repo
+      .getRegulationByTrack(user.selectedTrack)
+      .then(async (r) => r ?? (await repo.getRegulationByTrack('UMUM'))),
+    repo.listMfaStatus(user.id).catch(() => ({ enabled: false, factors: [] })),
+  ]);
 
   return {
     authenticated: true,
+    aal: mfaStatus.enabled ? 'aal2' : parsedSession.aal ?? 'aal1',
+    mfaEnabled: mfaStatus.enabled,
+    mfaFactors: mfaStatus.factors,
+    googleOAuthEnabled: capabilities.googleOAuthEnabled,
     user,
     appliedRegulation,
     authMode,
@@ -760,7 +809,7 @@ export async function getAuthSessionService(
 export async function registerAuthService(
   rawInput: unknown,
   deps?: ServiceDeps
-): Promise<AuthSuccessResponse> {
+): Promise<{ response: AuthSuccessResponse; tokens: ServiceAuthResultMeta }> {
   const parsed = registerAuthSchema.safeParse(rawInput);
   if (!parsed.success) {
     const firstMsg =
@@ -770,7 +819,7 @@ export async function registerAuthService(
 
   const { repo } = await resolveDeps(deps);
   try {
-    const user = await repo.registerAuthAccount({
+    const res = await repo.registerAuthAccount({
       fullName: parsed.data.fullName,
       email: parsed.data.email.toLowerCase(),
       password: parsed.data.password,
@@ -778,16 +827,25 @@ export async function registerAuthService(
       major: parsed.data.major,
     });
     const appliedRegulation =
-      (await repo.getRegulationByTrack(user.selectedTrack)) ??
+      (await repo.getRegulationByTrack(res.user.selectedTrack)) ??
       (await repo.getRegulationByTrack('UMUM'));
     if (!appliedRegulation) {
       throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
     }
     return {
-      authenticated: true,
-      user,
-      appliedRegulation,
-      isNewUser: true,
+      response: {
+        authenticated: true,
+        mfaRequired: false,
+        aal: res.aal,
+        mfaEnabled: false,
+        user: res.user,
+        appliedRegulation,
+        isNewUser: true,
+      },
+      tokens: {
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+      },
     };
   } catch (err) {
     if (err instanceof DomainApiError) throw err;
@@ -814,7 +872,11 @@ export async function registerAuthService(
 export async function loginAuthService(
   rawInput: unknown,
   deps?: ServiceDeps
-): Promise<AuthSuccessResponse> {
+): Promise<{
+  response: AuthLoginOutcome;
+  userForCookie: UserProfileRecord;
+  tokens: ServiceAuthResultMeta;
+}> {
   const parsed = loginAuthSchema.safeParse(rawInput);
   if (!parsed.success) {
     const firstMsg =
@@ -824,20 +886,48 @@ export async function loginAuthService(
 
   const { repo } = await resolveDeps(deps);
   try {
-    const user = await repo.authenticateWithPassword(
+    const res = await repo.authenticateWithPassword(
       parsed.data.email.toLowerCase(),
       parsed.data.password
     );
+    if (res.mfaRequired && res.mfaFactorId) {
+      return {
+        response: {
+          authenticated: false,
+          mfaRequired: true,
+          mfaFactorId: res.mfaFactorId,
+          pendingEmail: res.user.email,
+          aal: 'aal1',
+        },
+        userForCookie: res.user,
+        tokens: {
+          accessToken: res.accessToken,
+          refreshToken: res.refreshToken,
+          mfaFactorId: res.mfaFactorId,
+        },
+      };
+    }
+
     const appliedRegulation =
-      (await repo.getRegulationByTrack(user.selectedTrack)) ??
+      (await repo.getRegulationByTrack(res.user.selectedTrack)) ??
       (await repo.getRegulationByTrack('UMUM'));
     if (!appliedRegulation) {
       throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
     }
     return {
-      authenticated: true,
-      user,
-      appliedRegulation,
+      response: {
+        authenticated: true,
+        mfaRequired: false,
+        aal: res.aal,
+        mfaEnabled: false,
+        user: res.user,
+        appliedRegulation,
+      },
+      userForCookie: res.user,
+      tokens: {
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+      },
     };
   } catch (err) {
     if (err instanceof DomainApiError) throw err;
@@ -854,20 +944,249 @@ export async function loginAuthService(
 
 export async function loginDemoAuthService(
   deps?: ServiceDeps
-): Promise<AuthSuccessResponse> {
+): Promise<{ response: AuthSuccessResponse; tokens: ServiceAuthResultMeta }> {
   const { repo } = await resolveDeps(deps);
-  const user = await repo.loginDemoAccount();
+  const res = await repo.loginDemoAccount();
   const appliedRegulation =
-    (await repo.getRegulationByTrack(user.selectedTrack)) ??
+    (await repo.getRegulationByTrack(res.user.selectedTrack)) ??
     (await repo.getRegulationByTrack('UMUM'));
   if (!appliedRegulation) {
     throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
   }
   return {
-    authenticated: true,
-    user,
-    appliedRegulation,
+    response: {
+      authenticated: true,
+      mfaRequired: false,
+      aal: res.aal,
+      user: res.user,
+      appliedRegulation,
+    },
+    tokens: {
+      accessToken: res.accessToken,
+      refreshToken: res.refreshToken,
+    },
   };
+}
+
+export async function getGoogleOAuthUrlService(
+  rawInput: { redirectTo?: string; codeChallenge?: string },
+  deps?: ServiceDeps
+): Promise<AuthOAuthUrlResponse> {
+  const redirectTo = rawInput.redirectTo?.trim() ?? '';
+  const codeChallenge = rawInput.codeChallenge?.trim() ?? '';
+  if (!redirectTo || !codeChallenge) {
+    throw new DomainApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Parameter OAuth Google tidak lengkap'
+    );
+  }
+  const { repo } = await resolveDeps(deps);
+  try {
+    return await repo.getGoogleOAuthUrl({ redirectTo, codeChallenge });
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('PROVIDER_DISABLED:')) {
+      return {
+        enabled: false,
+        message: err.message.slice('PROVIDER_DISABLED:'.length),
+      };
+    }
+    throw err;
+  }
+}
+
+export async function exchangeGoogleOAuthService(
+  rawInput: {
+    authCode?: string;
+    codeVerifier?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  },
+  deps?: ServiceDeps
+): Promise<{
+  response: AuthLoginOutcome;
+  userForCookie: UserProfileRecord;
+  tokens: ServiceAuthResultMeta;
+}> {
+  const { repo } = await resolveDeps(deps);
+  try {
+    const res = await repo.exchangeGoogleOAuth(rawInput);
+    if (res.mfaRequired && res.mfaFactorId) {
+      return {
+        response: {
+          authenticated: false,
+          mfaRequired: true,
+          mfaFactorId: res.mfaFactorId,
+          pendingEmail: res.user.email,
+          aal: 'aal1',
+        },
+        userForCookie: res.user,
+        tokens: {
+          accessToken: res.accessToken,
+          refreshToken: res.refreshToken,
+          mfaFactorId: res.mfaFactorId,
+        },
+      };
+    }
+
+    const appliedRegulation =
+      (await repo.getRegulationByTrack(res.user.selectedTrack)) ??
+      (await repo.getRegulationByTrack('UMUM'));
+    if (!appliedRegulation) {
+      throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
+    }
+    return {
+      response: {
+        authenticated: true,
+        mfaRequired: false,
+        aal: res.aal,
+        mfaEnabled: false,
+        user: res.user,
+        appliedRegulation,
+      },
+      userForCookie: res.user,
+      tokens: {
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+      },
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_CREDENTIALS') {
+      throw new DomainApiError(
+        401,
+        'UNAUTHORIZED',
+        'Sesi Google OAuth tidak valid atau sudah berakhir.'
+      );
+    }
+    throw err;
+  }
+}
+
+export async function enrollMfaTotpService(
+  input: {
+    userId: string;
+    email: string;
+    friendlyName?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  },
+  deps?: ServiceDeps
+): Promise<{
+  enroll: AuthMfaEnrollResponse;
+  accessToken?: string;
+  refreshToken?: string;
+}> {
+  const { repo } = await resolveDeps(deps);
+  try {
+    const res = await repo.enrollMfaTotp(input);
+    return {
+      enroll: {
+        factorId: res.factorId,
+        qrCode: res.qrCode,
+        secret: res.secret,
+        uri: res.uri,
+        friendlyName: res.friendlyName,
+      },
+      accessToken: res.accessToken,
+      refreshToken: res.refreshToken,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_CREDENTIALS') {
+      throw new DomainApiError(
+        401,
+        'UNAUTHORIZED',
+        'Sesi autentikasi Anda perlu diperbarui sebelum menyiapkan Authenticator. Silakan keluar lalu masuk kembali.'
+      );
+    }
+    if (err instanceof Error && err.message.startsWith('VALIDATION_ERROR:')) {
+      throw new DomainApiError(
+        400,
+        'VALIDATION_ERROR',
+        err.message.slice('VALIDATION_ERROR:'.length)
+      );
+    }
+    throw err;
+  }
+}
+
+export async function verifyMfaTotpService(
+  input: {
+    userId: string;
+    factorId: string;
+    code: string;
+    accessToken?: string;
+    refreshToken?: string;
+  },
+  deps?: ServiceDeps
+): Promise<{ response: AuthSuccessResponse; tokens: ServiceAuthResultMeta }> {
+  const normalizedCode = input.code.replace(/\s+/g, '');
+  if (!input.factorId || !/^\d{6}$/.test(normalizedCode)) {
+    throw new DomainApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Masukkan tepat 6 digit angka dari aplikasi Authenticator.'
+    );
+  }
+  const { repo } = await resolveDeps(deps);
+  try {
+    const verified = await repo.verifyMfaTotp({
+      ...input,
+      code: normalizedCode,
+    });
+    const appliedRegulation =
+      (await repo.getRegulationByTrack(verified.user.selectedTrack)) ??
+      (await repo.getRegulationByTrack('UMUM'));
+    if (!appliedRegulation) {
+      throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
+    }
+    return {
+      response: {
+        authenticated: true,
+        mfaRequired: false,
+        aal: 'aal2',
+        mfaEnabled: true,
+        user: verified.user,
+        appliedRegulation,
+      },
+      tokens: {
+        accessToken: verified.accessToken,
+        refreshToken: verified.refreshToken,
+      },
+    };
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.message === 'INVALID_OTP' || err.message === 'INVALID_CREDENTIALS') {
+        throw new DomainApiError(
+          401,
+          'UNAUTHORIZED',
+          'Kode OTP 6 digit tidak valid atau sudah kedaluwarsa. Periksa kembali aplikasi Authenticator Anda.'
+        );
+      }
+      if (err.message === 'NOT_FOUND') {
+        throw new DomainApiError(404, 'NOT_FOUND', 'Faktor Authenticator tidak ditemukan.');
+      }
+    }
+    throw err;
+  }
+}
+
+export async function unenrollMfaTotpService(
+  input: { userId: string; factorId: string },
+  deps?: ServiceDeps
+): Promise<{ ok: true; enabled: false }> {
+  if (!input.factorId) {
+    throw new DomainApiError(400, 'VALIDATION_ERROR', 'factorId wajib disertakan.');
+  }
+  const { repo } = await resolveDeps(deps);
+  try {
+    await repo.unenrollMfaTotp(input);
+    return { ok: true, enabled: false };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'NOT_FOUND') {
+      throw new DomainApiError(404, 'NOT_FOUND', 'Faktor Authenticator tidak ditemukan.');
+    }
+    throw err;
+  }
 }
 
 export async function forgotPasswordService(

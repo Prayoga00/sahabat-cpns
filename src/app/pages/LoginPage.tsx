@@ -10,11 +10,14 @@ import {
   KeyRound,
   Layers,
   Lock,
+  MailPlus,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Sun,
   Target,
+  UserCheck,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
@@ -27,14 +30,28 @@ import {
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  AuthenticatorQrSetupCard,
+  CopyableValueRow,
+  TotpVerifyForm,
+} from "@/app/components/AuthenticatorDialog";
+import {
   AuthClientError,
+  consumeGoogleOAuthCallbackIfPresent,
+  enrollAuthenticatorTotp,
   fetchCurrentSession,
   loginDemoAccount,
   loginWithEmail,
+  logoutPortal,
   registerAccount,
   requestPasswordResetEmail,
+  startGoogleOAuthSignIn,
 } from "@/app/lib/auth-client";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
+import {
+  type GeneratedGmailIdentity,
+  generateGmailTestIdentity,
+} from "@/app/lib/totp-browser";
+import type { AuthMfaEnrollResponse, AuthSuccessResponse } from "@/types/api";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +67,45 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
-type AuthMode = "login" | "register" | "forgot";
+type AuthMode = "login" | "register" | "generate-gmail" | "forgot";
+
+interface MfaChallengeState {
+  factorId: string;
+  email: string;
+}
+
+interface GeneratedMfaSetupState {
+  identity: GeneratedGmailIdentity;
+  authRes: AuthSuccessResponse;
+  enrollment: AuthMfaEnrollResponse;
+}
+
+function GoogleLogoMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-4 shrink-0"
+      aria-hidden="true"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.09.74-2.48 1.18-4.23 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.21 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.02 14.03c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.21H1.01A11.98 11.98 0 0 0 0 11.69c0 1.94.46 3.77 1.01 5.48l4.01-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.78 1.01 6.79l4.01 3.14C6 6.98 8.75 4.75 12 4.75Z"
+      />
+    </svg>
+  );
+}
 
 interface FieldErrors {
   fullName?: string;
@@ -94,9 +149,22 @@ export function LoginPage() {
   }>({});
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
   const [forgotNotice, setForgotNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isConsumingOAuth, setIsConsumingOAuth] = useState(false);
+
+  const [gmailPrefix, setGmailPrefix] = useState("");
+  const [generatedIdentity, setGeneratedIdentity] =
+    useState<GeneratedGmailIdentity>(() => generateGmailTestIdentity());
+  const [setupTotpAfterGenerate, setSetupTotpAfterGenerate] = useState(true);
+  const [generatedMfaSetup, setGeneratedMfaSetup] =
+    useState<GeneratedMfaSetupState | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<MfaChallengeState | null>(
+    null
+  );
 
   const fullNameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -104,9 +172,14 @@ export function LoginPage() {
   const liveAnnouncerRef = useRef<HTMLDivElement>(null);
 
   const headingId = useId();
+  const gmailCheckboxId = useId();
   const redirectTarget = getSafeRedirectTarget(location.search);
 
-  const { data: sessionData, isLoading: sessionLoading } = useQuery({
+  const {
+    data: sessionData,
+    isLoading: sessionLoading,
+    refetch: refetchSession,
+  } = useQuery({
     queryKey: ["auth-session"],
     queryFn: fetchCurrentSession,
     staleTime: 10_000,
@@ -119,7 +192,64 @@ export function LoginPage() {
         "Sesi login Anda telah berakhir atau tidak valid. Silakan masuk kembali."
       );
     }
+    const oauthErr =
+      params.get("error_description") ?? params.get("oauth_error");
+    if (oauthErr) {
+      setServerError(oauthErr);
+    }
   }, [location.search]);
+
+  useEffect(() => {
+    let active = true;
+    const rawSearch = window.location.search;
+    const rawHash = window.location.hash;
+    if (
+      !rawSearch.includes("code=") &&
+      !rawHash.includes("access_token=")
+    ) {
+      return;
+    }
+
+    setIsConsumingOAuth(true);
+    consumeGoogleOAuthCallbackIfPresent()
+      .then(async (outcome) => {
+        if (!active || !outcome) return;
+        if (outcome.authenticated) {
+          await completeAuthAndNavigate(outcome);
+        } else if (outcome.mfaRequired) {
+          setMfaChallenge({
+            factorId: outcome.mfaFactorId,
+            email: outcome.pendingEmail,
+          });
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const msg =
+          err instanceof AuthClientError
+            ? err.message
+            : "Gagal menyelesaikan login Google OAuth.";
+        setServerError(msg);
+      })
+      .finally(() => {
+        if (active) setIsConsumingOAuth(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sessionData && !sessionData.authenticated && sessionData.mfaRequired && sessionData.mfaFactorId) {
+      setMfaChallenge((prev) =>
+        prev ?? {
+          factorId: sessionData.mfaFactorId!,
+          email: sessionData.pendingEmail ?? "",
+        }
+      );
+    }
+  }, [sessionData]);
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -131,7 +261,7 @@ export function LoginPage() {
     }
   }, [resolvedTheme]);
 
-  if (!sessionLoading && sessionData?.authenticated) {
+  if (!sessionLoading && sessionData?.authenticated && !generatedMfaSetup) {
     return <Navigate to={redirectTarget} replace />;
   }
 
@@ -140,6 +270,7 @@ export function LoginPage() {
     setFieldErrors({});
     setTouched({});
     setServerError(null);
+    setOauthNotice(null);
     setForgotNotice(null);
     setShowPassword(false);
   };
@@ -195,14 +326,12 @@ export function LoginPage() {
     }
   };
 
-  const completeAuthAndNavigate = async (authRes: {
-    authenticated: true;
-    user: import("@/types/domain").UserProfileRecord;
-    appliedRegulation: import("@/types/domain").ExamRegulationRecord;
-  }) => {
+  const completeAuthAndNavigate = async (authRes: AuthSuccessResponse) => {
     queryClient.clear();
     queryClient.setQueryData(["auth-session"], {
       authenticated: true,
+      aal: authRes.aal ?? "aal1",
+      mfaEnabled: authRes.mfaEnabled ?? authRes.aal === "aal2",
       user: authRes.user,
       appliedRegulation: authRes.appliedRegulation,
       authMode: "supabase",
@@ -214,6 +343,7 @@ export function LoginPage() {
   const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setServerError(null);
+    setOauthNotice(null);
     setForgotNotice(null);
 
     const nextErrors: FieldErrors = {
@@ -242,7 +372,15 @@ export function LoginPage() {
     try {
       if (mode === "login") {
         const res = await loginWithEmail({ email, password });
-        await completeAuthAndNavigate(res);
+        if (res.authenticated) {
+          await completeAuthAndNavigate(res);
+        } else if (res.mfaRequired) {
+          setMfaChallenge({
+            factorId: res.mfaFactorId,
+            email: res.pendingEmail,
+          });
+          toast.info("Masukkan kode 6 digit dari aplikasi Authenticator Anda.");
+        }
       } else if (mode === "register") {
         const res = await registerAccount({
           fullName,
@@ -268,8 +406,82 @@ export function LoginPage() {
     }
   };
 
+  const handleGenerateAndRegisterGmail = async (
+    e: FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault();
+    setServerError(null);
+    setOauthNotice(null);
+    setIsSubmitting(true);
+    try {
+      const authRes = await registerAccount({
+        fullName: generatedIdentity.fullName,
+        email: generatedIdentity.email,
+        password: generatedIdentity.password,
+      });
+
+      if (setupTotpAfterGenerate) {
+        try {
+          const enrollment = await enrollAuthenticatorTotp(
+            "Google Authenticator / Authy"
+          );
+          setGeneratedMfaSetup({
+            identity: generatedIdentity,
+            authRes,
+            enrollment,
+          });
+          toast.success(
+            "Akun Gmail dibuat! Silakan pindai QR Code Authenticator di bawah."
+          );
+          return;
+        } catch {
+          toast.warning(
+            "Akun Gmail berhasil dibuat. Anda dapat mengaktifkan Authenticator nanti dari menu profil."
+          );
+        }
+      }
+
+      await completeAuthAndNavigate(authRes);
+    } catch (err) {
+      const msg =
+        err instanceof AuthClientError
+          ? err.message
+          : "Gagal membuat akun Gmail. Coba acak ulang alamat Gmail.";
+      setServerError(msg);
+      if (err instanceof AuthClientError && err.statusCode === 409) {
+        setGeneratedIdentity(generateGmailTestIdentity(gmailPrefix));
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleOAuth = async () => {
+    setServerError(null);
+    setOauthNotice(null);
+    setIsGoogleLoading(true);
+    try {
+      await startGoogleOAuthSignIn();
+    } catch (err) {
+      if (
+        err instanceof AuthClientError &&
+        err.errorCode === "PROVIDER_DISABLED"
+      ) {
+        setOauthNotice(err.message);
+      } else {
+        const msg =
+          err instanceof AuthClientError
+            ? err.message
+            : "Gagal memulai login Google OAuth.";
+        setServerError(msg);
+      }
+      setIsGoogleLoading(false);
+    }
+  };
+
   const handleDemoLogin = async () => {
     setServerError(null);
+    setOauthNotice(null);
     setIsDemoLoading(true);
     try {
       const res = await loginDemoAccount();
@@ -285,7 +497,15 @@ export function LoginPage() {
     }
   };
 
-  const isBusy = isSubmitting || isDemoLoading;
+  const handleCancelMfaChallenge = async () => {
+    await logoutPortal();
+    setMfaChallenge(null);
+    setServerError(null);
+    await refetchSession();
+  };
+
+  const isBusy =
+    isSubmitting || isDemoLoading || isGoogleLoading || isConsumingOAuth;
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col">
@@ -370,7 +590,7 @@ export function LoginPage() {
         >
           <Card className="mx-auto w-full max-w-lg rounded-2xl border-border/80 bg-card shadow-lg">
             <CardHeader className="gap-4 pb-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Badge
                   variant="secondary"
                   className="gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-accent-foreground"
@@ -379,60 +599,98 @@ export function LoginPage() {
                   <span>Portal Peserta CPNS 2026</span>
                 </Badge>
 
-                {mode !== "forgot" && (
-                  <div
-                    role="tablist"
-                    aria-label="Pilih mode autentikasi"
-                    className="inline-flex rounded-xl border border-border bg-muted p-1"
+                {(mfaChallenge || generatedMfaSetup) && (
+                  <Badge
+                    variant="outline"
+                    className="gap-1 rounded-full border-primary/30 bg-primary/5 px-2.5 py-0.5 text-[11px] font-semibold text-primary"
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === "login"}
-                      onClick={() => switchMode("login")}
-                      className={cn(
-                        "min-h-9 rounded-lg px-3.5 text-xs font-bold transition-colors",
-                        mode === "login"
-                          ? "bg-card text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      Masuk
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === "register"}
-                      onClick={() => switchMode("register")}
-                      className={cn(
-                        "min-h-9 rounded-lg px-3.5 text-xs font-bold transition-colors",
-                        mode === "register"
-                          ? "bg-card text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      Daftar Akun
-                    </button>
-                  </div>
+                    <KeyRound className="size-3" aria-hidden="true" />
+                    <span>Verifikasi 2FA</span>
+                  </Badge>
                 )}
               </div>
+
+              {!mfaChallenge && !generatedMfaSetup && mode !== "forgot" && (
+                <div
+                  role="tablist"
+                  aria-label="Pilih mode autentikasi"
+                  className="grid grid-cols-3 rounded-xl border border-border bg-muted p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "login"}
+                    onClick={() => switchMode("login")}
+                    className={cn(
+                      "min-h-9 rounded-lg px-2 text-xs font-bold transition-colors",
+                      mode === "login"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Masuk
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "register"}
+                    onClick={() => switchMode("register")}
+                    className={cn(
+                      "min-h-9 rounded-lg px-2 text-xs font-bold transition-colors",
+                      mode === "register"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Daftar Akun
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "generate-gmail"}
+                    onClick={() => switchMode("generate-gmail")}
+                    className={cn(
+                      "min-h-9 rounded-lg px-2 text-xs font-bold transition-colors inline-flex items-center justify-center gap-1",
+                      mode === "generate-gmail"
+                        ? "bg-card text-primary shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <MailPlus className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Generate Gmail</span>
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <CardTitle
                   id={headingId}
                   className="text-2xl font-extrabold tracking-tight"
                 >
-                  {mode === "login" && "Masuk ke Portal Belajar"}
-                  {mode === "register" && "Daftar Akun Peserta Baru"}
-                  {mode === "forgot" && "Pemulihan Kata Sandi"}
+                  {mfaChallenge
+                    ? "Verifikasi Authenticator (2FA)"
+                    : generatedMfaSetup
+                      ? "Aktifkan Authenticator Akun Gmail"
+                      : mode === "login"
+                        ? "Masuk ke Portal Belajar"
+                        : mode === "register"
+                          ? "Daftar Akun Peserta Baru"
+                          : mode === "generate-gmail"
+                            ? "Buat Akun Gmail Instan"
+                            : "Pemulihan Kata Sandi"}
                 </CardTitle>
                 <CardDescription className="text-sm leading-relaxed">
-                  {mode === "login" &&
-                    "Simpan progres Tryout CAT, riwayat Drilling 3.052 soal, dan target formasi di akun Anda."}
-                  {mode === "register" &&
-                    "Buat akun pribadi gratis dalam 1 langkah agar skor dan pembahasan Anda tersimpan rapi."}
-                  {mode === "forgot" &&
-                    "Masukkan email akun terdaftar untuk memproses pemulihan akses portal Anda."}
+                  {mfaChallenge
+                    ? `Akun ${mfaChallenge.email || "Anda"} dilindungi 2FA. Masukkan kode OTP 6 digit dari aplikasi Authenticator untuk melanjutkan.`
+                    : generatedMfaSetup
+                      ? "Akun Gmail baru Anda siap dipakai. Simpan kredensial di bawah lalu pindai QR Code dengan Google Authenticator atau Authy."
+                      : mode === "login"
+                        ? "Simpan progres Tryout CAT, riwayat Drilling 3.052 soal, dan target formasi di akun Anda."
+                        : mode === "register"
+                          ? "Buat akun pribadi gratis dalam 1 langkah agar skor dan pembahasan Anda tersimpan rapi."
+                          : mode === "generate-gmail"
+                            ? "Generate alamat @gmail.com unik beserta sandi kuat otomatis, lalu langsung pasang 2FA Authenticator untuk login aman."
+                            : "Masukkan email akun terdaftar untuk memproses pemulihan akses portal Anda."}
                 </CardDescription>
               </div>
             </CardHeader>
@@ -441,8 +699,35 @@ export function LoginPage() {
               {serverError && (
                 <Alert variant="destructive" role="alert">
                   <AlertCircle className="size-4" />
-                  <AlertTitle>Gagal Masuk Portal</AlertTitle>
+                  <AlertTitle>Autentikasi Memerlukan Perhatian</AlertTitle>
                   <AlertDescription>{serverError}</AlertDescription>
+                </Alert>
+              )}
+
+              {oauthNotice && (
+                <Alert className="border-primary/30 bg-primary/5">
+                  <MailPlus className="size-4 text-primary" aria-hidden="true" />
+                  <AlertTitle className="text-foreground">
+                    Google OAuth Belum Aktif di Supabase Dashboard
+                  </AlertTitle>
+                  <AlertDescription className="space-y-2.5 text-xs leading-relaxed text-muted-foreground">
+                    <p>{oauthNotice}</p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setGeneratedIdentity(
+                          generateGmailTestIdentity(gmailPrefix)
+                        );
+                        switchMode("generate-gmail");
+                      }}
+                      className="min-h-9 rounded-lg border border-primary/30 bg-card font-bold text-primary hover:bg-primary/10"
+                    >
+                      <MailPlus data-icon="inline-start" />
+                      <span>Gunakan Generator Gmail Cepat</span>
+                    </Button>
+                  </AlertDescription>
                 </Alert>
               )}
 
@@ -454,13 +739,193 @@ export function LoginPage() {
                 </Alert>
               )}
 
-              <form
-                noValidate
-                method="POST"
-                aria-labelledby={headingId}
-                onSubmit={handleFormSubmit}
-                className="space-y-4"
-              >
+              {mfaChallenge ? (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 rounded-xl border border-border/80 bg-muted/40 p-3.5">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
+                      <UserCheck className="size-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground">
+                        Kredensial Terverifikasi (Langkah 1/2)
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {mfaChallenge.email || "Peserta Sahabat CPNS"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <TotpVerifyForm
+                    factorId={mfaChallenge.factorId}
+                    submitLabel="Verifikasi & Masuk Portal"
+                    secondaryLabel="Ganti Akun Lain"
+                    onSecondaryAction={handleCancelMfaChallenge}
+                    onVerified={completeAuthAndNavigate}
+                    autoFocus
+                  />
+                </div>
+              ) : generatedMfaSetup ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-success/40 bg-success/10 p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                      <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
+                      <span>Akun Gmail Terdaftar ({generatedMfaSetup.identity.fullName})</span>
+                    </div>
+                    <CopyableValueRow
+                      label="Email Gmail Login"
+                      value={generatedMfaSetup.identity.email}
+                      copyAriaLabel="Salin alamat Gmail akun"
+                      mono={false}
+                    />
+                    <CopyableValueRow
+                      label="Kata Sandi Akun"
+                      value={generatedMfaSetup.identity.password}
+                      copyAriaLabel="Salin kata sandi akun Gmail"
+                    />
+                  </div>
+
+                  <AuthenticatorQrSetupCard
+                    enrollment={generatedMfaSetup.enrollment}
+                    userEmail={generatedMfaSetup.identity.email}
+                    submitLabel="Aktifkan 2FA & Masuk Portal"
+                    secondaryLabel="Lewati Dulu & Masuk Portal"
+                    onVerified={completeAuthAndNavigate}
+                    onCancel={() =>
+                      completeAuthAndNavigate(generatedMfaSetup.authRes)
+                    }
+                  />
+                </div>
+              ) : mode === "generate-gmail" ? (
+                <form
+                  noValidate
+                  method="POST"
+                  aria-labelledby={headingId}
+                  onSubmit={handleGenerateAndRegisterGmail}
+                  className="space-y-4"
+                >
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="gen-gmail-prefix"
+                      className="text-sm font-semibold"
+                    >
+                      Prefix Username Gmail (Opsional)
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Kosongkan untuk membuat nama &amp; alamat acak otomatis, atau ketik awalan khusus.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="gen-gmail-prefix"
+                        name="gmailPrefix"
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        placeholder="misal: raka.cpns"
+                        disabled={isBusy}
+                        value={gmailPrefix}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setGmailPrefix(nextVal);
+                          setGeneratedIdentity(
+                            generateGmailTestIdentity(nextVal)
+                          );
+                        }}
+                        className="auth-input min-h-11 flex-1 rounded-xl px-3.5"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() =>
+                          setGeneratedIdentity(
+                            generateGmailTestIdentity(gmailPrefix)
+                          )
+                        }
+                        className="min-h-11 shrink-0 rounded-xl px-3 font-semibold"
+                      >
+                        <RefreshCw data-icon="inline-start" />
+                        <span>Acak Baru</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border/80 bg-muted/35 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        Kredensial Gmail Siap Pakai
+                      </span>
+                      <Badge variant="outline" className="text-[11px]">
+                        {generatedIdentity.fullName}
+                      </Badge>
+                    </div>
+                    <CopyableValueRow
+                      label="Alamat Gmail"
+                      value={generatedIdentity.email}
+                      copyAriaLabel="Salin alamat Gmail yang di-generate"
+                      mono={false}
+                    />
+                    <CopyableValueRow
+                      label="Kata Sandi Otomatis (12 Karakter)"
+                      value={generatedIdentity.password}
+                      copyAriaLabel="Salin kata sandi Gmail yang di-generate"
+                    />
+                  </div>
+
+                  <div className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-card p-3">
+                    <input
+                      id={gmailCheckboxId}
+                      type="checkbox"
+                      checked={setupTotpAfterGenerate}
+                      onChange={(e) =>
+                        setSetupTotpAfterGenerate(e.target.checked)
+                      }
+                      className="mt-0.5 size-4 shrink-0 rounded border-border accent-primary"
+                    />
+                    <label
+                      htmlFor={gmailCheckboxId}
+                      className="cursor-pointer text-xs leading-relaxed text-foreground"
+                    >
+                      <span className="font-bold">
+                        Sekaligus siapkan Authenticator App (2FA QR Code)
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Tampilkan QR Code &amp; kunci rahasia agar Anda dapat menautkan Google Authenticator / Authy setelah akun terbuat.
+                      </span>
+                    </label>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={isBusy}
+                    className="min-h-12 w-full rounded-xl text-sm font-bold shadow-sm"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Spinner />
+                        <span>Mendaftarkan Akun Gmail...</span>
+                      </>
+                    ) : (
+                      <>
+                        <MailPlus data-icon="inline-start" />
+                        <span>
+                          {setupTotpAfterGenerate
+                            ? "Buat Gmail & Siapkan Authenticator"
+                            : "Buat Gmail & Masuk Portal"}
+                        </span>
+                      </>
+                    )}
+                  </Button>
+                </form>
+              ) : (
+                <form
+                  noValidate
+                  method="POST"
+                  aria-labelledby={headingId}
+                  onSubmit={handleFormSubmit}
+                  className="space-y-4"
+                >
                 {mode === "register" && (
                   <div className="space-y-1.5">
                     <Label htmlFor="register-fullname" className="text-sm font-semibold">
@@ -690,8 +1155,9 @@ export function LoginPage() {
                   </Button>
                 )}
               </form>
+              )}
 
-              {mode !== "forgot" && (
+              {!mfaChallenge && !generatedMfaSetup && mode !== "forgot" && (
                 <>
                   <div className="relative py-1">
                     <div className="absolute inset-0 flex items-center">
@@ -699,10 +1165,30 @@ export function LoginPage() {
                     </div>
                     <div className="relative flex justify-center text-xs uppercase">
                       <span className="bg-card px-2.5 font-semibold tracking-wider text-muted-foreground">
-                        atau coba langsung
+                        atau masuk cepat
                       </span>
                     </div>
                   </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isBusy}
+                    onClick={handleGoogleOAuth}
+                    className="min-h-11 w-full rounded-xl border-border bg-card font-bold hover:bg-muted/60"
+                  >
+                    {isGoogleLoading ? (
+                      <>
+                        <Spinner />
+                        <span>Menghubungkan ke Google...</span>
+                      </>
+                    ) : (
+                      <>
+                        <GoogleLogoMark />
+                        <span>Lanjutkan dengan Google (Gmail OAuth)</span>
+                      </>
+                    )}
+                  </Button>
 
                   <div className="rounded-xl border border-border/80 bg-muted/40 p-3.5 space-y-3">
                     <div className="flex items-start justify-between gap-3">

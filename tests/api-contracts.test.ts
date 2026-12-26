@@ -60,6 +60,12 @@ import {
   SEED_QUESTIONS,
   SEED_TOPICS,
 } from '../src/data/seed-data.js';
+import { generateTotpCode, verifyTotpCode } from '../api/_lib/totp.js';
+import {
+  generateGmailTestIdentity,
+  generateTotpBrowser,
+  verifyTotpBrowser,
+} from '../src/app/lib/totp-browser.js';
 
 describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
   beforeEach(() => {
@@ -1111,5 +1117,215 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
         (globalThis as { window?: unknown }).window = prevWindow;
       }
     }
+  });
+
+  it('Generator Gmail cepat dan TOTP RFC 6238 menghasilkan kredensial & OTP sinkron antara Node dan browser', async () => {
+    const custom = generateGmailTestIdentity('Pejuang ASN');
+    expect(custom.email).toMatch(/^pejuang\.?asn\.\d{4}@gmail\.com$|^pejuangasn\.\d{4}@gmail\.com$/);
+    expect(custom.password.length).toBeGreaterThanOrEqual(12);
+
+    const randomGen = generateGmailTestIdentity();
+    expect(randomGen.email).toMatch(/^[a-z]+\.[a-z]+\.cpns\d{4}@gmail\.com$/);
+    expect(randomGen.fullName.split(' ').length).toBeGreaterThanOrEqual(2);
+
+    const secret = 'JBSWY3DPEHPK3PXP';
+    const fixedNow = 1_760_000_000_000;
+    const nodeCode = generateTotpCode(secret, fixedNow);
+    const browserCode = await generateTotpBrowser(secret, fixedNow);
+    expect(nodeCode).toMatch(/^\d{6}$/);
+    expect(browserCode).toBe(nodeCode);
+    expect(verifyTotpCode(secret, nodeCode, fixedNow)).toBe(true);
+    expect(await verifyTotpBrowser(secret, browserCode, fixedNow)).toBe(true);
+    expect(verifyTotpCode(secret, '000000', fixedNow)).toBe(false);
+  });
+
+  it('Alur 2FA Authenticator TOTP & Google OAuth status memblokir endpoint privat sebelum OTP aal2 terverifikasi', async () => {
+    const runAuthHttp = async (
+      handler: (req: any, res: any) => Promise<void>,
+      opts: {
+        method?: string;
+        body?: unknown;
+        cookie?: string;
+        query?: Record<string, string>;
+      } = {}
+    ) => {
+      let status = 200;
+      let body: unknown = null;
+      const headersOut = new Map<string, string | string[]>();
+      const req = {
+        method: opts.method ?? 'GET',
+        url: '/api/auth',
+        query: opts.query ?? {},
+        headers: opts.cookie ? { cookie: opts.cookie } : {},
+        body: opts.body,
+      };
+      const res = {
+        status(code: number) {
+          status = code;
+          return this;
+        },
+        setHeader(name: string, value: string | string[]) {
+          headersOut.set(name.toLowerCase(), value);
+        },
+        getHeader(name: string) {
+          return headersOut.get(name.toLowerCase());
+        },
+        json(payload: unknown) {
+          body = payload;
+          return this;
+        },
+        end(payload?: unknown) {
+          if (payload !== undefined) body = payload;
+          return this;
+        },
+      };
+      await handler(req, res);
+      const rawSetCookie = headersOut.get('set-cookie');
+      const setCookie = Array.isArray(rawSetCookie)
+        ? rawSetCookie.join('; ')
+        : rawSetCookie ?? '';
+      return { status, body, setCookie };
+    };
+
+    const oauthRes = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'oauthGoogleUrl',
+        redirectTo: 'https://sahabat-cpns.vercel.app/portal.html',
+        codeChallenge: 'pkce-test-challenge-2026',
+      },
+    });
+    expect(oauthRes.status).toBe(200);
+    expect((oauthRes.body as { enabled: boolean }).enabled).toBe(false);
+
+    const regRes = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'register',
+        fullName: 'Aulia Authenticator',
+        email: 'aulia.totp@gmail.com',
+        password: 'PasswordKuat2026!',
+      },
+    });
+    expect(regRes.status).toBe(201);
+    const cookieHeader = regRes.setCookie.split(';')[0] ?? '';
+
+    const enrollRes = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: cookieHeader,
+      body: { action: 'mfaEnroll', friendlyName: 'Authy Test' },
+    });
+    expect(enrollRes.status).toBe(200);
+    const enrolled = enrollRes.body as {
+      factorId: string;
+      secret: string;
+      qrCode: string;
+      uri: string;
+    };
+    expect(enrolled.factorId).toBeTruthy();
+    expect(enrolled.secret.length).toBeGreaterThanOrEqual(16);
+    expect(enrolled.qrCode).toContain('data:image/');
+    expect(enrolled.uri).toContain('otpauth://totp/');
+
+    const badVerify = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: cookieHeader,
+      body: {
+        action: 'mfaVerify',
+        factorId: enrolled.factorId,
+        code: '000000',
+      },
+    });
+    expect(badVerify.status).toBe(401);
+
+    const validOtp1 = generateTotpCode(enrolled.secret);
+    const goodVerify = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: cookieHeader,
+      body: {
+        action: 'mfaVerify',
+        factorId: enrolled.factorId,
+        code: validOtp1,
+      },
+    });
+    expect(goodVerify.status).toBe(200);
+    expect((goodVerify.body as { aal?: string }).aal).toBe('aal2');
+    const aal2Cookie = goodVerify.setCookie.split(';')[0] ?? '';
+
+    await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: aal2Cookie,
+      body: { action: 'logout' },
+    });
+
+    const loginRes = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'login',
+        email: 'aulia.totp@gmail.com',
+        password: 'PasswordKuat2026!',
+      },
+    });
+    expect(loginRes.status).toBe(200);
+    const loginBody = loginRes.body as {
+      authenticated: boolean;
+      mfaRequired?: boolean;
+      mfaFactorId?: string;
+    };
+    expect(loginBody.authenticated).toBe(false);
+    expect(loginBody.mfaRequired).toBe(true);
+    const pendingCookie = loginRes.setCookie.split(';')[0] ?? '';
+
+    const blockedSession = await runAuthHttp(profileTrackHandler, {
+      method: 'GET',
+      query: { action: 'session' },
+      cookie: pendingCookie,
+    });
+    expect(blockedSession.status).toBe(200);
+    expect(
+      (blockedSession.body as { authenticated: boolean; mfaRequired?: boolean })
+        .authenticated
+    ).toBe(false);
+    expect(
+      (blockedSession.body as { mfaRequired?: boolean }).mfaRequired
+    ).toBe(true);
+
+    const blockedExamStart = await runAuthHttp(examStartHandler, {
+      method: 'POST',
+      cookie: pendingCookie,
+      body: { packageId: DEFAULT_MANDIRI_PACKAGE_ID },
+    });
+    expect(blockedExamStart.status).toBe(401);
+
+    const validOtp2 = generateTotpCode(enrolled.secret);
+    const secondVerify = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: pendingCookie,
+      body: {
+        action: 'mfaVerify',
+        factorId: loginBody.mfaFactorId,
+        code: validOtp2,
+      },
+    });
+    expect(secondVerify.status).toBe(200);
+    const unlockedCookie = secondVerify.setCookie.split(';')[0] ?? '';
+
+    const allowedExamStart = await runAuthHttp(examStartHandler, {
+      method: 'POST',
+      cookie: unlockedCookie,
+      body: { packageId: DEFAULT_MANDIRI_PACKAGE_ID },
+    });
+    expect(allowedExamStart.status).toBe(200);
+
+    const unenrollRes = await runAuthHttp(profileTrackHandler, {
+      method: 'POST',
+      cookie: unlockedCookie,
+      body: {
+        action: 'mfaUnenroll',
+        factorId: enrolled.factorId,
+      },
+    });
+    expect(unenrollRes.status).toBe(200);
+    expect((unenrollRes.body as { enabled: boolean }).enabled).toBe(false);
   });
 });

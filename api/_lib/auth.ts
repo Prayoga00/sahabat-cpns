@@ -1,33 +1,44 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { DEMO_USER_ID } from '../../src/data/seed-data.js';
 import { DomainApiError } from './services.js';
 
 export const SESSION_COOKIE_NAME = 'sc_session';
 const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 hari
+const MFA_PENDING_TTL_SEC = 60 * 10; // 10 menit untuk menyelesaikan tantangan OTP 2FA
 
 export interface SessionPayload {
   uid: string;
   email: string;
   exp: number;
+  at?: string;
+  rt?: string;
+  mfa?: boolean;
+  fid?: string;
+  aal?: 'aal1' | 'aal2';
 }
 
-function getSessionSecret(): string {
-  const configured = process.env.AUTH_SESSION_SECRET?.trim();
-  if (configured) return configured;
+function getEncryptionKey(): Buffer {
+  const configured =
+    process.env.AUTH_SESSION_SECRET?.trim() ||
+    (process.env.SUPABASE_ANON_KEY?.trim()
+      ? `sahabat-cpns-session:${process.env.SUPABASE_ANON_KEY.trim()}`
+      : 'sahabat-cpns-local-dev-session-secret');
 
-  const supaAnon = process.env.SUPABASE_ANON_KEY?.trim();
-  if (supaAnon) {
-    return createHash('sha256')
-      .update(`sahabat-cpns-session:${supaAnon}`)
-      .digest('hex');
-  }
-
-  return 'sahabat-cpns-local-dev-session-secret';
+  return createHash('sha256').update(configured).digest();
 }
 
-function parseCookies(cookieHeader: string | string[] | undefined): Record<string, string> {
-  const raw = Array.isArray(cookieHeader) ? cookieHeader.join('; ') : (cookieHeader ?? '');
+function parseCookies(
+  cookieHeader: string | string[] | undefined
+): Record<string, string> {
+  const raw = Array.isArray(cookieHeader)
+    ? cookieHeader.join('; ')
+    : (cookieHeader ?? '');
   const out: Record<string, string> = {};
   if (!raw) return out;
 
@@ -46,42 +57,59 @@ function parseCookies(cookieHeader: string | string[] | undefined): Record<strin
   return out;
 }
 
-function signBody(bodyB64Url: string): string {
-  return createHmac('sha256', getSessionSecret())
-    .update(bodyB64Url)
-    .digest('base64url');
-}
-
-export function createSessionToken(input: { uid: string; email: string }): string {
+export function createSessionToken(input: {
+  uid: string;
+  email: string;
+  at?: string;
+  rt?: string;
+  mfa?: boolean;
+  fid?: string;
+  aal?: 'aal1' | 'aal2';
+}): string {
+  const ttlSec = input.mfa ? MFA_PENDING_TTL_SEC : SESSION_TTL_SEC;
   const payload: SessionPayload = {
     uid: input.uid,
     email: input.email,
-    exp: Date.now() + SESSION_TTL_SEC * 1000,
+    exp: Date.now() + ttlSec * 1000,
+    ...(input.at ? { at: input.at } : {}),
+    ...(input.rt ? { rt: input.rt } : {}),
+    ...(input.mfa ? { mfa: true } : {}),
+    ...(input.fid ? { fid: input.fid } : {}),
+    ...(input.aal ? { aal: input.aal } : {}),
   };
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = signBody(body);
-  return `${body}.${sig}`;
+
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
+  const encrypted = Buffer.concat([
+    cipher.update(JSON.stringify(payload), 'utf8'),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+
+  return `v2.${iv.toString('base64url')}.${encrypted.toString('base64url')}.${tag.toString('base64url')}`;
 }
 
-export function verifySessionToken(token: string | undefined): SessionPayload | null {
+export function verifySessionToken(
+  token: string | undefined
+): SessionPayload | null {
   if (!token) return null;
-  const dotIdx = token.indexOf('.');
-  if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
-
-  const body = token.slice(0, dotIdx);
-  const sig = token.slice(dotIdx + 1);
-  if (!body || !sig || sig.includes('.')) return null;
-
-  const expectedSig = signBody(body);
-  const sigBuf = Buffer.from(sig, 'utf8');
-  const expectedBuf = Buffer.from(expectedSig, 'utf8');
-  if (sigBuf.length !== expectedBuf.length) return null;
-  if (!timingSafeEqual(sigBuf, expectedBuf)) return null;
+  const parts = token.split('.');
+  if (parts.length !== 4 || parts[0] !== 'v2') return null;
 
   try {
-    const decoded = JSON.parse(
-      Buffer.from(body, 'base64url').toString('utf8')
-    ) as Partial<SessionPayload>;
+    const iv = Buffer.from(parts[1]!, 'base64url');
+    const encrypted = Buffer.from(parts[2]!, 'base64url');
+    const tag = Buffer.from(parts[3]!, 'base64url');
+    if (iv.length !== 12 || tag.length !== 16) return null;
+
+    const decipher = createDecipheriv('aes-256-gcm', getEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([
+      decipher.update(encrypted),
+      decipher.final(),
+    ]).toString('utf8');
+
+    const decoded = JSON.parse(plain) as Partial<SessionPayload>;
     if (
       typeof decoded.uid !== 'string' ||
       !decoded.uid ||
@@ -95,6 +123,11 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
       uid: decoded.uid,
       email: decoded.email,
       exp: decoded.exp,
+      at: typeof decoded.at === 'string' ? decoded.at : undefined,
+      rt: typeof decoded.rt === 'string' ? decoded.rt : undefined,
+      mfa: decoded.mfa === true ? true : undefined,
+      fid: typeof decoded.fid === 'string' ? decoded.fid : undefined,
+      aal: decoded.aal === 'aal2' ? 'aal2' : decoded.aal === 'aal1' ? 'aal1' : undefined,
     };
   } catch {
     return null;
@@ -116,11 +149,20 @@ function shouldUseSecureCookie(req: VercelRequest): boolean {
 export function setSessionCookie(
   req: VercelRequest,
   res: VercelResponse,
-  input: { uid: string; email: string }
+  input: {
+    uid: string;
+    email: string;
+    at?: string;
+    rt?: string;
+    mfa?: boolean;
+    fid?: string;
+    aal?: 'aal1' | 'aal2';
+  }
 ): void {
   const token = createSessionToken(input);
+  const maxAge = input.mfa ? MFA_PENDING_TTL_SEC : SESSION_TTL_SEC;
   const securePart = shouldUseSecureCookie(req) ? '; Secure' : '';
-  const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}${securePart}`;
+  const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${securePart}`;
   res.setHeader('Set-Cookie', cookie);
 }
 
@@ -131,15 +173,21 @@ export function clearSessionCookie(req: VercelRequest, res: VercelResponse): voi
 }
 
 /**
- * Mengambil userId dari cookie sesi terverifikasi bila tersedia.
- * Pada environment Vercel produksi dengan auth aktif, request user-scoped
- * tanpa cookie sesi yang valid akan ditolak dengan 401 UNAUTHORIZED.
+ * Mengambil userId dari cookie sesi yang sudah terverifikasi penuh (bukan mfa pending).
+ * Pada Vercel produksi, request tanpa sesi penuh ditolak dengan 401 UNAUTHORIZED.
  */
 export function resolveActorUserId(
   req: VercelRequest,
   fallbackUserId?: string
 ): string {
   const session = readSessionFromRequest(req);
+  if (session?.mfa) {
+    throw new DomainApiError(
+      401,
+      'UNAUTHORIZED',
+      'Selesaikan verifikasi Authenticator (OTP 6 digit) sebelum mengakses portal.'
+    );
+  }
   if (session) {
     return session.uid;
   }

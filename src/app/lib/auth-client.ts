@@ -1,6 +1,12 @@
 import { hasPersistentApi } from "@/app/lib/api-client";
 import { setActiveScopeUser } from "@/app/lib/auth-scope";
 import { resetDrillingClientCacheForTests } from "@/app/lib/drilling-client";
+import {
+  buildTotpUriBrowser,
+  generateBase32SecretBrowser,
+  renderQrSvgDataUrlBrowser,
+  verifyTotpBrowser,
+} from "@/app/lib/totp-browser";
 import { useWorkspaceStore } from "@/app/store/workspace-store";
 import {
   DEMO_USER_ID,
@@ -9,6 +15,10 @@ import {
 } from "@/data/seed-data";
 import type {
   ApiErrorResponse,
+  AuthLoginOutcome,
+  AuthMfaEnrollResponse,
+  AuthMfaFactorInfo,
+  AuthOAuthUrlResponse,
   AuthSessionResponse,
   AuthSuccessResponse,
 } from "@/types/api";
@@ -16,17 +26,28 @@ import type { EducationLevel, UserProfileRecord } from "@/types/domain";
 
 const LOCAL_ACCOUNTS_KEY = "sahabat_cpns_local_auth_accounts_v1";
 const LOCAL_ACTIVE_SESSION_KEY = "sahabat_cpns_local_auth_session_v1";
+const PKCE_VERIFIER_STORAGE_KEY = "sahabat_cpns_oauth_pkce_verifier_v1";
+
+interface LocalTotpFactor {
+  id: string;
+  friendlyName: string;
+  secret: string;
+  status: "verified" | "unverified";
+  createdAt: string;
+}
 
 interface LocalAuthRecord {
   user: UserProfileRecord;
   salt: string;
   passwordHash: string;
+  mfaFactors?: LocalTotpFactor[];
 }
 
 export class AuthClientError extends Error {
   constructor(
     message: string,
-    public readonly statusCode: number = 400
+    public readonly statusCode: number = 400,
+    public readonly errorCode?: string
   ) {
     super(message);
     this.name = "AuthClientError";
@@ -41,13 +62,33 @@ async function sha256Hex(input: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
   }
-  // Safe fallback for non-HTTPS test environments without SubtleCrypto
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function createPkceChallenge(): Promise<{
+  codeVerifier: string;
+  codeChallenge: string;
+}> {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const codeVerifier = base64UrlEncode(bytes);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(codeVerifier)
+  );
+  const codeChallenge = base64UrlEncode(new Uint8Array(digest));
+  return { codeVerifier, codeChallenge };
 }
 
 function randomSalt(): string {
@@ -87,6 +128,7 @@ async function ensureLocalAccounts(): Promise<LocalAuthRecord[]> {
       user: demoUser,
       salt: demoSalt,
       passwordHash: demoHash,
+      mfaFactors: [],
     },
   ];
   saveLocalAccounts(seeded);
@@ -101,18 +143,32 @@ function saveLocalAccounts(accounts: LocalAuthRecord[]): void {
   }
 }
 
-function getLocalActiveUserId(): string | null {
+interface LocalSessionState {
+  userId: string;
+  mfaPending?: boolean;
+  mfaFactorId?: string;
+}
+
+function getLocalSessionState(): LocalSessionState | null {
   try {
-    return window.localStorage.getItem(LOCAL_ACTIVE_SESSION_KEY);
+    const raw = window.localStorage.getItem(LOCAL_ACTIVE_SESSION_KEY);
+    if (!raw) return null;
+    if (!raw.startsWith("{")) {
+      return { userId: raw, mfaPending: false };
+    }
+    return JSON.parse(raw) as LocalSessionState;
   } catch {
     return null;
   }
 }
 
-function setLocalActiveUserId(userId: string | null): void {
+function setLocalSessionState(state: LocalSessionState | null): void {
   try {
-    if (userId) {
-      window.localStorage.setItem(LOCAL_ACTIVE_SESSION_KEY, userId);
+    if (state) {
+      window.localStorage.setItem(
+        LOCAL_ACTIVE_SESSION_KEY,
+        JSON.stringify(state)
+      );
     } else {
       window.localStorage.removeItem(LOCAL_ACTIVE_SESSION_KEY);
     }
@@ -155,7 +211,7 @@ async function postAuthApi<T>(payload: Record<string, unknown>): Promise<T> {
   if (!res.ok) {
     const msg =
       json?.error?.message ?? "Autentikasi gagal. Periksa kembali data Anda.";
-    throw new AuthClientError(msg, res.status);
+    throw new AuthClientError(msg, res.status, json?.error?.code);
   }
 
   return json;
@@ -180,17 +236,19 @@ export async function fetchCurrentSession(): Promise<AuthSessionResponse> {
     applyAuthenticatedScope(null);
     return {
       authenticated: false,
+      googleOAuthEnabled: false,
       user: null,
       appliedRegulation: null,
       authMode: "supabase",
     };
   }
 
-  const activeId = getLocalActiveUserId();
-  if (!activeId) {
+  const sess = getLocalSessionState();
+  if (!sess) {
     applyAuthenticatedScope(null);
     return {
       authenticated: false,
+      googleOAuthEnabled: false,
       user: null,
       appliedRegulation: null,
       authMode: "local",
@@ -198,17 +256,41 @@ export async function fetchCurrentSession(): Promise<AuthSessionResponse> {
   }
 
   const accounts = await ensureLocalAccounts();
-  const matched = accounts.find((a) => a.user.id === activeId);
+  const matched = accounts.find((a) => a.user.id === sess.userId);
   if (!matched) {
-    setLocalActiveUserId(null);
+    setLocalSessionState(null);
     applyAuthenticatedScope(null);
     return {
       authenticated: false,
+      googleOAuthEnabled: false,
       user: null,
       appliedRegulation: null,
       authMode: "local",
     };
   }
+
+  if (sess.mfaPending && sess.mfaFactorId) {
+    applyAuthenticatedScope(null);
+    return {
+      authenticated: false,
+      mfaRequired: true,
+      mfaFactorId: sess.mfaFactorId,
+      pendingEmail: matched.user.email,
+      googleOAuthEnabled: false,
+      user: null,
+      appliedRegulation: null,
+      authMode: "local",
+    };
+  }
+
+  const verifiedFactors: AuthMfaFactorInfo[] = (matched.mfaFactors ?? [])
+    .filter((f) => f.status === "verified")
+    .map((f) => ({
+      id: f.id,
+      friendlyName: f.friendlyName,
+      status: f.status,
+      createdAt: f.createdAt,
+    }));
 
   applyAuthenticatedScope(matched.user);
   const reg =
@@ -216,6 +298,10 @@ export async function fetchCurrentSession(): Promise<AuthSessionResponse> {
     SEED_REGULATIONS[0]!;
   return {
     authenticated: true,
+    aal: verifiedFactors.length > 0 ? "aal2" : "aal1",
+    mfaEnabled: verifiedFactors.length > 0,
+    mfaFactors: verifiedFactors,
+    googleOAuthEnabled: false,
     user: matched.user,
     appliedRegulation: reg,
     authMode: "local",
@@ -225,17 +311,17 @@ export async function fetchCurrentSession(): Promise<AuthSessionResponse> {
 export async function loginWithEmail(input: {
   email: string;
   password: string;
-}): Promise<AuthSuccessResponse> {
+}): Promise<AuthLoginOutcome> {
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
   if (await hasPersistentApi()) {
-    const result = await postAuthApi<AuthSuccessResponse>({
+    const result = await postAuthApi<AuthLoginOutcome>({
       action: "login",
       email,
       password,
     });
-    applyAuthenticatedScope(result.user);
+    applyAuthenticatedScope(result.authenticated ? result.user : null);
     return result;
   }
 
@@ -249,13 +335,35 @@ export async function loginWithEmail(input: {
     throw new AuthClientError("Email atau kata sandi tidak sesuai.", 401);
   }
 
-  setLocalActiveUserId(matched.user.id);
+  const verifiedFactor = (matched.mfaFactors ?? []).find(
+    (f) => f.status === "verified"
+  );
+  if (verifiedFactor) {
+    setLocalSessionState({
+      userId: matched.user.id,
+      mfaPending: true,
+      mfaFactorId: verifiedFactor.id,
+    });
+    applyAuthenticatedScope(null);
+    return {
+      authenticated: false,
+      mfaRequired: true,
+      mfaFactorId: verifiedFactor.id,
+      pendingEmail: matched.user.email,
+      aal: "aal1",
+    };
+  }
+
+  setLocalSessionState({ userId: matched.user.id, mfaPending: false });
   applyAuthenticatedScope(matched.user);
   const reg =
     SEED_REGULATIONS.find((r) => r.track === matched.user.selectedTrack) ??
     SEED_REGULATIONS[0]!;
   return {
     authenticated: true,
+    mfaRequired: false,
+    aal: "aal1",
+    mfaEnabled: false,
     user: matched.user,
     appliedRegulation: reg,
   };
@@ -304,13 +412,19 @@ export async function registerAccount(input: {
     major: input.major?.trim() || null,
     onboardingCompleted: false,
   };
-  saveLocalAccounts([...accounts, { user, salt, passwordHash }]);
-  setLocalActiveUserId(user.id);
+  saveLocalAccounts([
+    ...accounts,
+    { user, salt, passwordHash, mfaFactors: [] },
+  ]);
+  setLocalSessionState({ userId: user.id, mfaPending: false });
   applyAuthenticatedScope(user);
 
   const reg = SEED_REGULATIONS[0]!;
   return {
     authenticated: true,
+    mfaRequired: false,
+    aal: "aal1",
+    mfaEnabled: false,
     user,
     appliedRegulation: reg,
     isNewUser: true,
@@ -330,16 +444,226 @@ export async function loginDemoAccount(): Promise<AuthSuccessResponse> {
   const demo =
     accounts.find((a) => a.user.id === DEMO_USER_ID)?.user ??
     structuredClone(SEED_USERS[0]!);
-  setLocalActiveUserId(demo.id);
+  setLocalSessionState({ userId: demo.id, mfaPending: false });
   applyAuthenticatedScope(demo);
   const reg =
     SEED_REGULATIONS.find((r) => r.track === demo.selectedTrack) ??
     SEED_REGULATIONS[0]!;
   return {
     authenticated: true,
+    mfaRequired: false,
+    aal: "aal1",
     user: demo,
     appliedRegulation: reg,
   };
+}
+
+export async function startGoogleOAuthSignIn(): Promise<void> {
+  if (!(await hasPersistentApi())) {
+    throw new AuthClientError(
+      "Login Google OAuth memerlukan deployment dengan Supabase Auth aktif. Gunakan Generator Akun Gmail Cepat di bawah untuk masuk langsung.",
+      400,
+      "PROVIDER_DISABLED"
+    );
+  }
+
+  const { codeVerifier, codeChallenge } = await createPkceChallenge();
+  try {
+    window.sessionStorage.setItem(PKCE_VERIFIER_STORAGE_KEY, codeVerifier);
+  } catch {
+    // ignore storage errors
+  }
+
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const res = await postAuthApi<AuthOAuthUrlResponse>({
+    action: "oauthGoogleUrl",
+    redirectTo,
+    codeChallenge,
+  });
+
+  if (!res.enabled || !res.url) {
+    throw new AuthClientError(
+      res.message ||
+        "Google OAuth belum diaktifkan di Supabase Auth Dashboard.",
+      400,
+      "PROVIDER_DISABLED"
+    );
+  }
+
+  window.location.assign(res.url);
+}
+
+export async function consumeGoogleOAuthCallbackIfPresent(): Promise<AuthLoginOutcome | null> {
+  if (typeof window === "undefined") return null;
+
+  const searchParams = new URLSearchParams(window.location.search);
+  const authCode = searchParams.get("code");
+  const rawHash = window.location.hash;
+  const hashTokenMatch = rawHash.match(/access_token=([^&]+)/);
+  const hashRefreshMatch = rawHash.match(/refresh_token=([^&]+)/);
+
+  if (!authCode && !hashTokenMatch) {
+    return null;
+  }
+
+  let codeVerifier = "";
+  try {
+    codeVerifier =
+      window.sessionStorage.getItem(PKCE_VERIFIER_STORAGE_KEY) ?? "";
+    window.sessionStorage.removeItem(PKCE_VERIFIER_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+
+  // Bersihkan query code / access_token dari address bar agar HashRouter tetap bersih
+  const cleanUrl = `${window.location.origin}${window.location.pathname}#/login`;
+  window.history.replaceState(null, "", cleanUrl);
+
+  if (!(await hasPersistentApi())) return null;
+
+  const result = await postAuthApi<AuthLoginOutcome>({
+    action: "oauthExchange",
+    authCode: authCode ?? undefined,
+    codeVerifier: codeVerifier || undefined,
+    accessToken: hashTokenMatch ? decodeURIComponent(hashTokenMatch[1]!) : undefined,
+    refreshToken: hashRefreshMatch
+      ? decodeURIComponent(hashRefreshMatch[1]!)
+      : undefined,
+  });
+
+  applyAuthenticatedScope(result.authenticated ? result.user : null);
+  return result;
+}
+
+export async function enrollAuthenticatorTotp(
+  friendlyName = "Google Authenticator / Authy"
+): Promise<AuthMfaEnrollResponse> {
+  if (await hasPersistentApi()) {
+    return postAuthApi<AuthMfaEnrollResponse>({
+      action: "mfaEnroll",
+      friendlyName,
+    });
+  }
+
+  const sess = getLocalSessionState();
+  if (!sess || sess.mfaPending) {
+    throw new AuthClientError("Silakan login terlebih dahulu.", 401);
+  }
+  const accounts = await ensureLocalAccounts();
+  const target = accounts.find((a) => a.user.id === sess.userId);
+  if (!target) {
+    throw new AuthClientError("Akun tidak ditemukan.", 404);
+  }
+
+  const factorId = `totp-${generateLocalUuid()}`;
+  const secret = generateBase32SecretBrowser(20);
+  const uri = buildTotpUriBrowser(target.user.email, secret);
+  const qrCode = await renderQrSvgDataUrlBrowser(uri);
+
+  const verifiedOnly = (target.mfaFactors ?? []).filter(
+    (f) => f.status === "verified"
+  );
+  verifiedOnly.push({
+    id: factorId,
+    friendlyName,
+    secret,
+    status: "unverified",
+    createdAt: new Date().toISOString(),
+  });
+  target.mfaFactors = verifiedOnly;
+  saveLocalAccounts(accounts);
+
+  return {
+    factorId,
+    friendlyName,
+    qrCode,
+    secret,
+    uri,
+  };
+}
+
+export async function verifyAuthenticatorOtp(input: {
+  factorId: string;
+  code: string;
+}): Promise<AuthSuccessResponse> {
+  const code = input.code.replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(code)) {
+    throw new AuthClientError("Masukkan tepat 6 digit angka OTP Authenticator.", 400);
+  }
+
+  if (await hasPersistentApi()) {
+    const result = await postAuthApi<AuthSuccessResponse>({
+      action: "mfaVerify",
+      factorId: input.factorId,
+      code,
+    });
+    applyAuthenticatedScope(result.user);
+    return result;
+  }
+
+  const sess = getLocalSessionState();
+  if (!sess) {
+    throw new AuthClientError("Sesi login tidak ditemukan.", 401);
+  }
+  const accounts = await ensureLocalAccounts();
+  const target = accounts.find((a) => a.user.id === sess.userId);
+  const factor = (target?.mfaFactors ?? []).find(
+    (f) => f.id === input.factorId
+  );
+  if (!target || !factor) {
+    throw new AuthClientError("Faktor Authenticator tidak ditemukan.", 404);
+  }
+
+  const valid = await verifyTotpBrowser(factor.secret, code);
+  if (!valid) {
+    throw new AuthClientError(
+      "Kode OTP 6 digit tidak valid atau sudah kedaluwarsa.",
+      401
+    );
+  }
+
+  factor.status = "verified";
+  saveLocalAccounts(accounts);
+  setLocalSessionState({ userId: target.user.id, mfaPending: false });
+  applyAuthenticatedScope(target.user);
+
+  const reg =
+    SEED_REGULATIONS.find((r) => r.track === target.user.selectedTrack) ??
+    SEED_REGULATIONS[0]!;
+  return {
+    authenticated: true,
+    mfaRequired: false,
+    aal: "aal2",
+    mfaEnabled: true,
+    user: target.user,
+    appliedRegulation: reg,
+  };
+}
+
+export async function unenrollAuthenticatorTotp(
+  factorId: string
+): Promise<{ ok: true; enabled: false }> {
+  if (await hasPersistentApi()) {
+    return postAuthApi<{ ok: true; enabled: false }>({
+      action: "mfaUnenroll",
+      factorId,
+    });
+  }
+
+  const sess = getLocalSessionState();
+  if (!sess || sess.mfaPending) {
+    throw new AuthClientError("Sesi login tidak valid.", 401);
+  }
+  const accounts = await ensureLocalAccounts();
+  const target = accounts.find((a) => a.user.id === sess.userId);
+  if (!target) {
+    throw new AuthClientError("Akun tidak ditemukan.", 404);
+  }
+  target.mfaFactors = (target.mfaFactors ?? []).filter(
+    (f) => f.id !== factorId
+  );
+  saveLocalAccounts(accounts);
+  return { ok: true, enabled: false };
 }
 
 export async function requestPasswordResetEmail(
@@ -356,7 +680,7 @@ export async function requestPasswordResetEmail(
   return {
     ok: true,
     message:
-      "Jika email terdaftar pada sesi lokal, silakan daftar akun baru atau gunakan Akun Demo untuk masuk portal.",
+      "Jika email terdaftar pada sesi lokal, silakan gunakan Generator Gmail Cepat atau Akun Demo untuk masuk portal.",
   };
 }
 
@@ -368,6 +692,6 @@ export async function logoutPortal(): Promise<void> {
       // Clear local session state even if offline
     }
   }
-  setLocalActiveUserId(null);
+  setLocalSessionState(null);
   applyAuthenticatedScope(null);
 }

@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
-import type { FormationsQueryParams } from '../../src/types/api.js';
+import type { AuthMfaFactorInfo, FormationsQueryParams } from '../../src/types/api.js';
+import {
+  buildTotpUri,
+  generateBase32Secret,
+  renderQrDataUrl,
+  verifyTotpCode,
+} from './totp.js';
 import type {
   ApplicantTrack,
   DraftAnswer,
@@ -46,6 +52,43 @@ export interface DrillingPoolQuestionMeta {
   difficulty: number;
 }
 
+export interface AuthRepoLoginResult {
+  user: UserProfileRecord;
+  accessToken?: string;
+  refreshToken?: string;
+  mfaRequired: boolean;
+  mfaFactorId: string | null;
+  aal: 'aal1' | 'aal2';
+}
+
+export interface AuthRepoCapabilities {
+  googleOAuthEnabled: boolean;
+  mfaTotpEnabled: boolean;
+}
+
+export interface MfaRepoStatus {
+  enabled: boolean;
+  factors: AuthMfaFactorInfo[];
+}
+
+export interface MfaRepoEnrollResult {
+  factorId: string;
+  friendlyName: string;
+  qrCode: string;
+  secret: string;
+  uri: string;
+  accessToken?: string;
+  refreshToken?: string;
+}
+
+export interface MfaRepoVerifyResult {
+  verified: true;
+  user: UserProfileRecord;
+  accessToken?: string;
+  refreshToken?: string;
+  aal: 'aal2';
+}
+
 export interface AppRepository {
   readonly mode: 'postgres' | 'supabase' | 'local';
   getRegulations(fiscalYear?: number): Promise<ExamRegulationRecord[]>;
@@ -60,13 +103,40 @@ export interface AppRepository {
     password: string;
     educationLevel?: EducationLevel;
     major?: string;
-  }): Promise<UserProfileRecord>;
+  }): Promise<AuthRepoLoginResult>;
   authenticateWithPassword(
     email: string,
     password: string
-  ): Promise<UserProfileRecord>;
-  loginDemoAccount(): Promise<UserProfileRecord>;
+  ): Promise<AuthRepoLoginResult>;
+  loginDemoAccount(): Promise<AuthRepoLoginResult>;
   requestPasswordReset(email: string, redirectTo?: string): Promise<void>;
+  getAuthCapabilities(): Promise<AuthRepoCapabilities>;
+  getGoogleOAuthUrl(input: {
+    redirectTo: string;
+    codeChallenge: string;
+  }): Promise<{ enabled: boolean; url?: string }>;
+  exchangeGoogleOAuth(input: {
+    authCode?: string;
+    codeVerifier?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<AuthRepoLoginResult>;
+  listMfaStatus(userId: string): Promise<MfaRepoStatus>;
+  enrollMfaTotp(input: {
+    userId: string;
+    email: string;
+    friendlyName?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<MfaRepoEnrollResult>;
+  verifyMfaTotp(input: {
+    userId: string;
+    factorId: string;
+    code: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<MfaRepoVerifyResult>;
+  unenrollMfaTotp(input: { userId: string; factorId: string }): Promise<void>;
   updateUserProfile(
     userId: string,
     patch: {
@@ -277,6 +347,16 @@ export class LocalSeedRepository implements AppRepository {
   private readonly users = new Map<string, UserProfileRecord>();
   private readonly emailToUserId = new Map<string, string>();
   private readonly passwordHashesByUserId = new Map<string, string>();
+  private readonly mfaFactorsByUser = new Map<
+    string,
+    Array<{
+      id: string;
+      friendlyName: string;
+      secret: string;
+      status: 'verified' | 'unverified';
+      createdAt: string;
+    }>
+  >();
   private readonly regulations = [...SEED_REGULATIONS];
   private readonly topics = [...SEED_TOPICS];
   private readonly materials = [...SEED_MATERIALS];
@@ -348,7 +428,7 @@ export class LocalSeedRepository implements AppRepository {
     password: string;
     educationLevel?: EducationLevel;
     major?: string;
-  }): Promise<UserProfileRecord> {
+  }): Promise<AuthRepoLoginResult> {
     const normalizedEmail = input.email.trim().toLowerCase();
     if (this.emailToUserId.has(normalizedEmail)) {
       throw new Error('EMAIL_ALREADY_EXISTS');
@@ -367,13 +447,18 @@ export class LocalSeedRepository implements AppRepository {
     this.users.set(id, created);
     this.emailToUserId.set(normalizedEmail, id);
     this.passwordHashesByUserId.set(id, this.hashPassword(input.password));
-    return created;
+    return {
+      user: created,
+      mfaRequired: false,
+      mfaFactorId: null,
+      aal: 'aal1',
+    };
   }
 
   async authenticateWithPassword(
     email: string,
     password: string
-  ): Promise<UserProfileRecord> {
+  ): Promise<AuthRepoLoginResult> {
     const normalizedEmail = email.trim().toLowerCase();
     const userId = this.emailToUserId.get(normalizedEmail);
     if (!userId) {
@@ -387,21 +472,135 @@ export class LocalSeedRepository implements AppRepository {
     if (!user) {
       throw new Error('INVALID_CREDENTIALS');
     }
-    return user;
+    const verifiedFactor = (this.mfaFactorsByUser.get(userId) ?? []).find(
+      (f) => f.status === 'verified'
+    );
+    return {
+      user,
+      mfaRequired: Boolean(verifiedFactor),
+      mfaFactorId: verifiedFactor?.id ?? null,
+      aal: 'aal1',
+    };
   }
 
-  async loginDemoAccount(): Promise<UserProfileRecord> {
+  async loginDemoAccount(): Promise<AuthRepoLoginResult> {
     const demo = SEED_USERS[0]!;
-    const existing = this.users.get(demo.id);
-    if (existing) return existing;
-    const copy = { ...demo };
-    this.users.set(copy.id, copy);
-    this.emailToUserId.set(copy.email.toLowerCase(), copy.id);
-    return copy;
+    let user = this.users.get(demo.id);
+    if (!user) {
+      user = { ...demo };
+      this.users.set(user.id, user);
+      this.emailToUserId.set(user.email.toLowerCase(), user.id);
+    }
+    return {
+      user,
+      mfaRequired: false,
+      mfaFactorId: null,
+      aal: 'aal1',
+    };
   }
 
   async requestPasswordReset(_email: string, _redirectTo?: string): Promise<void> {
     // No-op in offline/local repository
+  }
+
+  async getAuthCapabilities(): Promise<AuthRepoCapabilities> {
+    return {
+      googleOAuthEnabled: false,
+      mfaTotpEnabled: true,
+    };
+  }
+
+  async getGoogleOAuthUrl(_input: {
+    redirectTo: string;
+    codeChallenge: string;
+  }): Promise<{ enabled: boolean; url?: string }> {
+    throw new Error(
+      'PROVIDER_DISABLED:Google OAuth belum diaktifkan di Supabase Auth Dashboard.'
+    );
+  }
+
+  async exchangeGoogleOAuth(_input: {
+    authCode?: string;
+    codeVerifier?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<AuthRepoLoginResult> {
+    throw new Error('INVALID_CREDENTIALS');
+  }
+
+  async listMfaStatus(userId: string): Promise<MfaRepoStatus> {
+    const verified = (this.mfaFactorsByUser.get(userId) ?? [])
+      .filter((f) => f.status === 'verified')
+      .map((f) => ({
+        id: f.id,
+        friendlyName: f.friendlyName,
+        status: f.status,
+        createdAt: f.createdAt,
+      }));
+    return {
+      enabled: verified.length > 0,
+      factors: verified,
+    };
+  }
+
+  async enrollMfaTotp(input: {
+    userId: string;
+    email: string;
+    friendlyName?: string;
+  }): Promise<MfaRepoEnrollResult> {
+    const existing = (this.mfaFactorsByUser.get(input.userId) ?? []).filter(
+      (f) => f.status === 'verified'
+    );
+    const factorId = `totp-${randomUUID()}`;
+    const friendlyName = input.friendlyName?.trim() || 'Sahabat CPNS Authenticator';
+    const secret = generateBase32Secret(20);
+    const uri = buildTotpUri({ email: input.email, secret });
+    const qrCode = await renderQrDataUrl(uri);
+
+    existing.push({
+      id: factorId,
+      friendlyName,
+      secret,
+      status: 'unverified',
+      createdAt: new Date().toISOString(),
+    });
+    this.mfaFactorsByUser.set(input.userId, existing);
+
+    return { factorId, friendlyName, qrCode, secret, uri };
+  }
+
+  async verifyMfaTotp(input: {
+    userId: string;
+    factorId: string;
+    code: string;
+  }): Promise<MfaRepoVerifyResult> {
+    const list = this.mfaFactorsByUser.get(input.userId) ?? [];
+    const target = list.find((f) => f.id === input.factorId);
+    if (!target) {
+      throw new Error('NOT_FOUND');
+    }
+    if (!verifyTotpCode(target.secret, input.code)) {
+      throw new Error('INVALID_OTP');
+    }
+    target.status = 'verified';
+    const user = this.users.get(input.userId);
+    if (!user) {
+      throw new Error('NOT_FOUND');
+    }
+    return {
+      verified: true,
+      user,
+      aal: 'aal2',
+    };
+  }
+
+  async unenrollMfaTotp(input: { userId: string; factorId: string }): Promise<void> {
+    const list = this.mfaFactorsByUser.get(input.userId) ?? [];
+    const next = list.filter((f) => f.id !== input.factorId);
+    if (next.length === list.length) {
+      throw new Error('NOT_FOUND');
+    }
+    this.mfaFactorsByUser.set(input.userId, next);
   }
 
   async updateUserProfile(
@@ -911,7 +1110,7 @@ export class PrismaAppRepository implements AppRepository {
     password: string;
     educationLevel?: EducationLevel;
     major?: string;
-  }): Promise<UserProfileRecord> {
+  }): Promise<AuthRepoLoginResult> {
     const normalizedEmail = input.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -934,20 +1133,25 @@ export class PrismaAppRepository implements AppRepository {
       },
     });
     return {
-      id: u.id,
-      email: u.email,
-      fullName: u.fullName,
-      selectedTrack: u.selectedTrack,
-      educationLevel: u.educationLevel,
-      major: u.major,
-      onboardingCompleted: u.onboardingCompleted,
+      user: {
+        id: u.id,
+        email: u.email,
+        fullName: u.fullName,
+        selectedTrack: u.selectedTrack,
+        educationLevel: u.educationLevel,
+        major: u.major,
+        onboardingCompleted: u.onboardingCompleted,
+      },
+      mfaRequired: false,
+      mfaFactorId: null,
+      aal: 'aal1',
     };
   }
 
   async authenticateWithPassword(
     email: string,
     password: string
-  ): Promise<UserProfileRecord> {
+  ): Promise<AuthRepoLoginResult> {
     const normalizedEmail = email.trim().toLowerCase();
     const u = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -968,17 +1172,22 @@ export class PrismaAppRepository implements AppRepository {
       throw new Error('INVALID_CREDENTIALS');
     }
     return {
-      id: u.id,
-      email: u.email,
-      fullName: u.fullName,
-      selectedTrack: u.selectedTrack,
-      educationLevel: u.educationLevel,
-      major: u.major,
-      onboardingCompleted: u.onboardingCompleted,
+      user: {
+        id: u.id,
+        email: u.email,
+        fullName: u.fullName,
+        selectedTrack: u.selectedTrack,
+        educationLevel: u.educationLevel,
+        major: u.major,
+        onboardingCompleted: u.onboardingCompleted,
+      },
+      mfaRequired: false,
+      mfaFactorId: null,
+      aal: 'aal1',
     };
   }
 
-  async loginDemoAccount(): Promise<UserProfileRecord> {
+  async loginDemoAccount(): Promise<AuthRepoLoginResult> {
     const demo = SEED_USERS[0]!;
     const u = await this.prisma.user.upsert({
       where: { id: demo.id },
@@ -995,18 +1204,53 @@ export class PrismaAppRepository implements AppRepository {
       },
     });
     return {
-      id: u.id,
-      email: u.email,
-      fullName: u.fullName,
-      selectedTrack: u.selectedTrack,
-      educationLevel: u.educationLevel,
-      major: u.major,
-      onboardingCompleted: u.onboardingCompleted,
+      user: {
+        id: u.id,
+        email: u.email,
+        fullName: u.fullName,
+        selectedTrack: u.selectedTrack,
+        educationLevel: u.educationLevel,
+        major: u.major,
+        onboardingCompleted: u.onboardingCompleted,
+      },
+      mfaRequired: false,
+      mfaFactorId: null,
+      aal: 'aal1',
     };
   }
 
   async requestPasswordReset(_email: string, _redirectTo?: string): Promise<void> {
     // Password reset requires Supabase Auth mode
+  }
+
+  async getAuthCapabilities(): Promise<AuthRepoCapabilities> {
+    return { googleOAuthEnabled: false, mfaTotpEnabled: false };
+  }
+
+  async getGoogleOAuthUrl(): Promise<{ enabled: boolean; url?: string }> {
+    throw new Error(
+      'PROVIDER_DISABLED:Google OAuth hanya aktif pada mode Supabase Auth.'
+    );
+  }
+
+  async exchangeGoogleOAuth(): Promise<AuthRepoLoginResult> {
+    throw new Error('INVALID_CREDENTIALS');
+  }
+
+  async listMfaStatus(): Promise<MfaRepoStatus> {
+    return { enabled: false, factors: [] };
+  }
+
+  async enrollMfaTotp(): Promise<MfaRepoEnrollResult> {
+    throw new Error('VALIDATION_ERROR:Authenticator MFA membutuhkan mode Supabase Auth.');
+  }
+
+  async verifyMfaTotp(): Promise<MfaRepoVerifyResult> {
+    throw new Error('INVALID_OTP');
+  }
+
+  async unenrollMfaTotp(): Promise<void> {
+    throw new Error('NOT_FOUND');
   }
 
   async updateUserProfile(

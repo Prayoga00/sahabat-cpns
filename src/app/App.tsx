@@ -3,7 +3,10 @@ import { ThemeProvider } from "next-themes";
 import { type ReactNode, useEffect } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AppLayout } from "@/app/components/AppLayout";
-import { fetchCurrentSession } from "@/app/lib/auth-client";
+import {
+  consumeGoogleOAuthCallbackIfPresent,
+  fetchCurrentSession,
+} from "@/app/lib/auth-client";
 import { setActiveScopeUser, subscribeUnauthorized } from "@/app/lib/auth-scope";
 import { AnalyticsPage } from "@/app/pages/AnalyticsPage";
 import { DashboardPage } from "@/app/pages/DashboardPage";
@@ -54,7 +57,44 @@ function PortalAuthGuard({ children }: { children: ReactNode }) {
 
   const { data: session, isLoading } = useQuery({
     queryKey: ["auth-session"],
-    queryFn: fetchCurrentSession,
+    queryFn: async () => {
+      const search = window.location.search;
+      const hash = window.location.hash;
+      if (search.includes("code=") || hash.includes("access_token=")) {
+        try {
+          const oauthOutcome = await consumeGoogleOAuthCallbackIfPresent();
+          if (oauthOutcome) {
+            if (oauthOutcome.authenticated) {
+              return {
+                authenticated: true as const,
+                googleOAuthEnabled: true,
+                aal: oauthOutcome.aal ?? ("aal1" as const),
+                mfaEnabled:
+                  oauthOutcome.mfaEnabled ?? oauthOutcome.aal === "aal2",
+                user: oauthOutcome.user,
+                appliedRegulation: oauthOutcome.appliedRegulation,
+                authMode: "supabase" as const,
+              };
+            }
+            if (oauthOutcome.mfaRequired) {
+              return {
+                authenticated: false as const,
+                mfaRequired: true as const,
+                mfaFactorId: oauthOutcome.mfaFactorId,
+                pendingEmail: oauthOutcome.pendingEmail,
+                googleOAuthEnabled: true,
+                user: null,
+                appliedRegulation: null,
+                authMode: "supabase" as const,
+              };
+            }
+          }
+        } catch {
+          // Fall through to normal session check
+        }
+      }
+      return fetchCurrentSession();
+    },
     staleTime: 30_000,
     retry: false,
   });

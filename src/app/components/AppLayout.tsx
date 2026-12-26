@@ -21,6 +21,7 @@ import { useTheme } from "next-themes";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { AuthenticatorDialog } from "@/app/components/AuthenticatorDialog";
 import { fetchProfile, fetchRegulations } from "@/app/lib/api-client";
 import { logoutPortal } from "@/app/lib/auth-client";
 import { getActiveScopeUser } from "@/app/lib/auth-scope";
@@ -369,6 +370,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const [tryoutSubOpen, setTryoutSubOpen] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [auth2faOpen, setAuth2faOpen] = useState(false);
   const isTryoutSubPage =
     location.pathname.startsWith("/tryout/bundling") ||
     location.pathname.startsWith("/tryout/riwayat") ||
@@ -754,6 +756,15 @@ export function AppLayout({ children }: AppLayoutProps) {
                     <span>Kalibrasi Jalur</span>
                   </Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => setAuth2faOpen(true)}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-primary" />
+                    <span>Keamanan &amp; Authenticator</span>
+                  </span>
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <a href={resolvePublicUrl("")} className="flex items-center gap-2">
                     <ArrowLeft className="size-4" />
@@ -784,6 +795,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           <span translate="no">Sahabat CPNS</span> 2026 · Simulasi CAT SKD 110 Soal &amp; Analisis Hasil Belajar KepmenPAN-RB 2026
         </footer>
       </SidebarInset>
+      <AuthenticatorDialog open={auth2faOpen} onOpenChange={setAuth2faOpen} />
     </SidebarProvider>
   );
 }

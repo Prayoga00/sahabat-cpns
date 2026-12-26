@@ -43,6 +43,134 @@ function createAuthVerifyClient(): SupabaseClient {
   });
 }
 
+function getSupabaseAuthBase(): { url: string; apiKey: string } {
+  const url = Deno.env.get("SUPABASE_URL");
+  if (!url) throw new Error("Missing SUPABASE_URL");
+  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") ?? getServiceKey();
+  return { url: url.replace(/\/+$/, ""), apiKey };
+}
+
+async function fetchAuthSettings(): Promise<{ googleOAuthEnabled: boolean }> {
+  try {
+    const { url, apiKey } = getSupabaseAuthBase();
+    const res = await fetch(`${url}/auth/v1/settings`, {
+      headers: { apikey: apiKey },
+    });
+    if (!res.ok) return { googleOAuthEnabled: false };
+    const data = (await res.json()) as { external?: Record<string, boolean> };
+    return { googleOAuthEnabled: Boolean(data?.external?.google) };
+  } catch {
+    return { googleOAuthEnabled: false };
+  }
+}
+
+async function refreshUserTokensIfNeeded(
+  accessToken: string,
+  refreshToken: string
+): Promise<{ accessToken: string; refreshToken: string } | null> {
+  const { url, apiKey } = getSupabaseAuthBase();
+  if (accessToken) {
+    const userRes = await fetch(`${url}/auth/v1/user`, {
+      headers: {
+        apikey: apiKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    if (userRes.ok) {
+      return { accessToken, refreshToken };
+    }
+  }
+  if (!refreshToken) return null;
+
+  const refRes = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: {
+      apikey: apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!refRes.ok) return null;
+  const refJson = (await refRes.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+  };
+  if (!refJson.access_token) return null;
+  return {
+    accessToken: refJson.access_token,
+    refreshToken: refJson.refresh_token ?? refreshToken,
+  };
+}
+
+async function listVerifiedTotpFactors(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<Array<{ id: string; friendlyName: string; status: "verified" | "unverified"; createdAt: string }>> {
+  const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId });
+  if (error || !data?.factors) return [];
+  return data.factors
+    .filter((f) => f.factor_type === "totp")
+    .map((f) => ({
+      id: f.id,
+      friendlyName: f.friendly_name || "Authenticator App",
+      status: f.status === "verified" ? ("verified" as const) : ("unverified" as const),
+      createdAt: f.created_at,
+    }));
+}
+
+async function ensurePublicUserProfile(
+  supabase: SupabaseClient,
+  authUser: {
+    id: string;
+    email?: string;
+    user_metadata?: AnyRecord;
+    app_metadata?: AnyRecord;
+  },
+  provider = "email"
+): Promise<AnyRecord> {
+  const { data: existingProfile, error: profErr } = await supabase
+    .from("users")
+    .select("*")
+    .eq("id", authUser.id)
+    .maybeSingle();
+  if (profErr) throw profErr;
+  if (existingProfile) return existingProfile;
+
+  const email = (authUser.email ?? "").trim().toLowerCase();
+  const metaName =
+    typeof authUser.user_metadata?.full_name === "string" &&
+    authUser.user_metadata.full_name.trim()
+      ? authUser.user_metadata.full_name.trim()
+      : typeof authUser.user_metadata?.name === "string" &&
+          authUser.user_metadata.name.trim()
+        ? authUser.user_metadata.name.trim()
+        : email.split("@")[0] || "Peserta CPNS";
+
+  const avatarUrl =
+    typeof authUser.user_metadata?.avatar_url === "string"
+      ? authUser.user_metadata.avatar_url
+      : null;
+
+  const { data: createdProfile, error: createProfErr } = await supabase
+    .from("users")
+    .upsert(
+      {
+        id: authUser.id,
+        email,
+        full_name: metaName,
+        avatar_url: avatarUrl,
+        auth_provider: provider,
+        selected_track: "UMUM",
+        onboarding_completed: false,
+      },
+      { onConflict: "id" }
+    )
+    .select("*")
+    .single();
+  if (createProfErr) throw createProfErr;
+  return createdProfile;
+}
+
 async function ensureDemoAuthAccount(supabase: SupabaseClient): Promise<AnyRecord> {
   const { data: existingAuth, error: authLookupErr } =
     await supabase.auth.admin.getUserById(DEMO_USER_ID);
@@ -253,7 +381,22 @@ Deno.serve(async (req: Request) => {
         throw profileErr;
       }
 
-      return jsonResponse({ data: profileRow });
+      const authClient = createAuthVerifyClient();
+      const { data: signedSession } = await authClient.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      return jsonResponse({
+        data: {
+          user: profileRow,
+          accessToken: signedSession?.session?.access_token ?? "",
+          refreshToken: signedSession?.session?.refresh_token ?? "",
+          mfaRequired: false,
+          mfaFactorId: null,
+          aal: "aal1",
+        },
+      });
     }
 
     if (action === "authLogin") {
@@ -284,42 +427,375 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const { data: existingProfile, error: profErr } = await supabase
-        .from("users")
-        .select("*")
-        .eq("id", authData.user.id)
-        .maybeSingle();
-      if (profErr) throw profErr;
+      const profileRow = await ensurePublicUserProfile(supabase, authData.user, "email");
+      const factors = await listVerifiedTotpFactors(supabase, authData.user.id);
+      const verifiedTotp = factors.find((f) => f.status === "verified");
 
-      if (existingProfile) {
-        return jsonResponse({ data: existingProfile });
-      }
-
-      const fallbackName =
-        typeof authData.user.user_metadata?.full_name === "string" &&
-        authData.user.user_metadata.full_name.trim()
-          ? authData.user.user_metadata.full_name.trim()
-          : email.split("@")[0] ?? "Peserta CPNS";
-
-      const { data: createdProfile, error: createProfErr } = await supabase
-        .from("users")
-        .insert({
-          id: authData.user.id,
-          email: authData.user.email ?? email,
-          full_name: fallbackName,
-          auth_provider: "email",
-          selected_track: "UMUM",
-          onboarding_completed: false,
-        })
-        .select("*")
-        .single();
-      if (createProfErr) throw createProfErr;
-      return jsonResponse({ data: createdProfile });
+      return jsonResponse({
+        data: {
+          user: profileRow,
+          accessToken: authData.session?.access_token ?? "",
+          refreshToken: authData.session?.refresh_token ?? "",
+          mfaRequired: Boolean(verifiedTotp),
+          mfaFactorId: verifiedTotp?.id ?? null,
+          aal: "aal1",
+        },
+      });
     }
 
     if (action === "authDemoLogin") {
       const demoProfile = await ensureDemoAuthAccount(supabase);
-      return jsonResponse({ data: demoProfile });
+      const authClient = createAuthVerifyClient();
+      const { data: signed } = await authClient.auth.signInWithPassword({
+        email: DEMO_USER_EMAIL,
+        password: DEMO_USER_PASSWORD,
+      });
+      return jsonResponse({
+        data: {
+          user: demoProfile,
+          accessToken: signed?.session?.access_token ?? "",
+          refreshToken: signed?.session?.refresh_token ?? "",
+          mfaRequired: false,
+          mfaFactorId: null,
+          aal: "aal1",
+        },
+      });
+    }
+
+    if (action === "authCapabilities") {
+      const settings = await fetchAuthSettings();
+      return jsonResponse({
+        data: {
+          googleOAuthEnabled: settings.googleOAuthEnabled,
+          mfaTotpEnabled: true,
+        },
+      });
+    }
+
+    if (action === "authOAuthGoogleUrl") {
+      const redirectTo = String(payload.redirectTo ?? "").trim();
+      const codeChallenge = String(payload.codeChallenge ?? "").trim();
+      const settings = await fetchAuthSettings();
+      if (!settings.googleOAuthEnabled) {
+        return jsonResponse(
+          {
+            error:
+              "Google OAuth belum diaktifkan di Supabase Dashboard (Authentication -> Providers -> Google). Aktifkan Google Client ID/Secret di Supabase, atau gunakan Generator Akun Gmail Cepat.",
+            code: "PROVIDER_DISABLED",
+          },
+          400
+        );
+      }
+      if (!redirectTo || !codeChallenge) {
+        return jsonResponse(
+          { error: "Parameter OAuth Google tidak lengkap.", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+      const { url } = getSupabaseAuthBase();
+      const params = new URLSearchParams({
+        provider: "google",
+        redirect_to: redirectTo,
+        code_challenge: codeChallenge,
+        code_challenge_method: "s256",
+      });
+      return jsonResponse({
+        data: {
+          enabled: true,
+          url: `${url}/auth/v1/authorize?${params.toString()}`,
+        },
+      });
+    }
+
+    if (action === "authOAuthExchange") {
+      const authCode = typeof payload.authCode === "string" ? payload.authCode.trim() : "";
+      const codeVerifier =
+        typeof payload.codeVerifier === "string" ? payload.codeVerifier.trim() : "";
+      const directAccessToken =
+        typeof payload.accessToken === "string" ? payload.accessToken.trim() : "";
+      const directRefreshToken =
+        typeof payload.refreshToken === "string" ? payload.refreshToken.trim() : "";
+
+      const { url, apiKey } = getSupabaseAuthBase();
+      let accessToken = directAccessToken;
+      let refreshToken = directRefreshToken;
+      let authUser: { id: string; email?: string; user_metadata?: AnyRecord } | null = null;
+
+      if (authCode && codeVerifier) {
+        const tokenRes = await fetch(`${url}/auth/v1/token?grant_type=pkce`, {
+          method: "POST",
+          headers: {
+            apikey: apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            auth_code: authCode,
+            code_verifier: codeVerifier,
+          }),
+        });
+        if (!tokenRes.ok) {
+          return jsonResponse(
+            {
+              error: "Gagal menukar kode OAuth Google. Silakan ulangi masuk dengan Google.",
+              code: "INVALID_CREDENTIALS",
+            },
+            401
+          );
+        }
+        const tokenData = (await tokenRes.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+          user?: { id: string; email?: string; user_metadata?: AnyRecord };
+        };
+        accessToken = tokenData.access_token ?? "";
+        refreshToken = tokenData.refresh_token ?? "";
+        authUser = tokenData.user ?? null;
+      }
+
+      if (!authUser && accessToken) {
+        const { data: userData, error: userErr } = await supabase.auth.getUser(accessToken);
+        if (!userErr && userData?.user) {
+          authUser = userData.user as { id: string; email?: string; user_metadata?: AnyRecord };
+        }
+      }
+
+      if (!authUser || !accessToken) {
+        return jsonResponse(
+          { error: "Sesi OAuth Google tidak valid atau sudah kedaluwarsa.", code: "INVALID_CREDENTIALS" },
+          401
+        );
+      }
+
+      const profileRow = await ensurePublicUserProfile(supabase, authUser, "google");
+      const factors = await listVerifiedTotpFactors(supabase, authUser.id);
+      const verifiedTotp = factors.find((f) => f.status === "verified");
+
+      return jsonResponse({
+        data: {
+          user: profileRow,
+          accessToken,
+          refreshToken,
+          mfaRequired: Boolean(verifiedTotp),
+          mfaFactorId: verifiedTotp?.id ?? null,
+          aal: "aal1",
+        },
+      });
+    }
+
+    if (action === "mfaListStatus") {
+      const userId = String(payload.userId ?? "").trim();
+      const factors = await listVerifiedTotpFactors(supabase, userId);
+      const verified = factors.filter((f) => f.status === "verified");
+      return jsonResponse({
+        data: {
+          enabled: verified.length > 0,
+          factors: verified,
+        },
+      });
+    }
+
+    if (action === "mfaEnroll") {
+      const rawAt = String(payload.accessToken ?? "");
+      const rawRt = String(payload.refreshToken ?? "");
+      const friendlyName =
+        typeof payload.friendlyName === "string" && payload.friendlyName.trim()
+          ? payload.friendlyName.trim()
+          : "Sahabat CPNS Authenticator";
+
+      const tokens = await refreshUserTokensIfNeeded(rawAt, rawRt);
+      if (!tokens) {
+        return jsonResponse(
+          { error: "Sesi autentikasi Supabase telah kedaluwarsa. Silakan masuk ulang.", code: "INVALID_CREDENTIALS" },
+          401
+        );
+      }
+
+      const { url, apiKey } = getSupabaseAuthBase();
+      // Bersihkan factor TOTP unverified lama bila ada agar tidak menumpuk
+      const userRes = await fetch(`${url}/auth/v1/user`, {
+        headers: { apikey: apiKey, Authorization: `Bearer ${tokens.accessToken}` },
+      });
+      if (userRes.ok) {
+        const userJson = (await userRes.json()) as {
+          factors?: Array<{ id: string; factor_type: string; status: string }>;
+        };
+        for (const f of userJson.factors ?? []) {
+          if (f.factor_type === "totp" && f.status === "unverified") {
+            await fetch(`${url}/auth/v1/factors/${encodeURIComponent(f.id)}`, {
+              method: "DELETE",
+              headers: {
+                apikey: apiKey,
+                Authorization: `Bearer ${tokens.accessToken}`,
+              },
+            });
+          }
+        }
+      }
+
+      const enrollRes = await fetch(`${url}/auth/v1/factors`, {
+        method: "POST",
+        headers: {
+          apikey: apiKey,
+          Authorization: `Bearer ${tokens.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          factor_type: "totp",
+          friendly_name: friendlyName,
+          issuer: "Sahabat CPNS",
+        }),
+      });
+      const enrollJson = (await enrollRes.json()) as {
+        id?: string;
+        friendly_name?: string;
+        totp?: { qr_code?: string; secret?: string; uri?: string };
+        msg?: string;
+        message?: string;
+      };
+      if (!enrollRes.ok || !enrollJson.id || !enrollJson.totp) {
+        return jsonResponse(
+          {
+            error: enrollJson.msg || enrollJson.message || "Gagal menyiapkan QR Authenticator 2FA.",
+            code: "VALIDATION_ERROR",
+          },
+          400
+        );
+      }
+
+      return jsonResponse({
+        data: {
+          factorId: enrollJson.id,
+          friendlyName: enrollJson.friendly_name ?? friendlyName,
+          qrCode: enrollJson.totp.qr_code ?? "",
+          secret: enrollJson.totp.secret ?? "",
+          uri: enrollJson.totp.uri ?? "",
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+        },
+      });
+    }
+
+    if (action === "mfaVerify") {
+      const rawAt = String(payload.accessToken ?? "");
+      const rawRt = String(payload.refreshToken ?? "");
+      const factorId = String(payload.factorId ?? "").trim();
+      const code = String(payload.code ?? "").replace(/\s+/g, "");
+
+      if (!factorId || !/^\d{6}$/.test(code)) {
+        return jsonResponse(
+          { error: "Masukkan tepat 6 digit kode Authenticator.", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+
+      const tokens = await refreshUserTokensIfNeeded(rawAt, rawRt);
+      if (!tokens) {
+        return jsonResponse(
+          { error: "Sesi autentikasi kedaluwarsa. Silakan login kembali.", code: "INVALID_CREDENTIALS" },
+          401
+        );
+      }
+
+      const { url, apiKey } = getSupabaseAuthBase();
+      const challengeRes = await fetch(
+        `${url}/auth/v1/factors/${encodeURIComponent(factorId)}/challenge`,
+        {
+          method: "POST",
+          headers: {
+            apikey: apiKey,
+            Authorization: `Bearer ${tokens.accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({}),
+        }
+      );
+      const challengeJson = (await challengeRes.json()) as {
+        id?: string;
+        msg?: string;
+        message?: string;
+      };
+      if (!challengeRes.ok || !challengeJson.id) {
+        return jsonResponse(
+          {
+            error: challengeJson.msg || challengeJson.message || "Gagal membuat tantangan OTP.",
+            code: "VALIDATION_ERROR",
+          },
+          400
+        );
+      }
+
+      const verifyRes = await fetch(
+        `${url}/auth/v1/factors/${encodeURIComponent(factorId)}/verify`,
+        {
+          method: "POST",
+          headers: {
+            apikey: apiKey,
+            Authorization: `Bearer ${tokens.accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            challenge_id: challengeJson.id,
+            code,
+          }),
+        }
+      );
+      const verifyJson = (await verifyRes.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        user?: { id: string; email?: string; user_metadata?: AnyRecord };
+        msg?: string;
+        message?: string;
+      };
+
+      if (!verifyRes.ok || !verifyJson.access_token || !verifyJson.user) {
+        return jsonResponse(
+          {
+            error: "Kode OTP 6 digit tidak valid atau sudah kedaluwarsa.",
+            code: "INVALID_OTP",
+          },
+          401
+        );
+      }
+
+      const profileRow = await ensurePublicUserProfile(supabase, verifyJson.user, "email");
+      return jsonResponse({
+        data: {
+          verified: true,
+          user: profileRow,
+          accessToken: verifyJson.access_token,
+          refreshToken: verifyJson.refresh_token ?? tokens.refreshToken,
+          aal: "aal2",
+        },
+      });
+    }
+
+    if (action === "mfaUnenroll") {
+      const userId = String(payload.userId ?? "").trim();
+      const factorId = String(payload.factorId ?? "").trim();
+      if (!userId || !factorId) {
+        return jsonResponse(
+          { error: "Parameter factorId wajib disertakan.", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+      const existing = await listVerifiedTotpFactors(supabase, userId);
+      if (!existing.some((f) => f.id === factorId)) {
+        return jsonResponse(
+          { error: "Faktor Authenticator tidak ditemukan pada akun ini.", code: "NOT_FOUND" },
+          404
+        );
+      }
+      const { error } = await supabase.auth.admin.mfa.deleteFactor({
+        id: factorId,
+        userId,
+      });
+      if (error) {
+        return jsonResponse(
+          { error: error.message || "Gagal menonaktifkan Authenticator.", code: "VALIDATION_ERROR" },
+          400
+        );
+      }
+      return jsonResponse({ data: { removed: true } });
     }
 
     if (action === "authForgotPassword") {

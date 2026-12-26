@@ -37,7 +37,12 @@ import {
   applyFormationFilterAndSort,
   buildUpdatedPinnedList,
   type AppRepository,
+  type AuthRepoCapabilities,
+  type AuthRepoLoginResult,
   type DrillingPoolQuestionMeta,
+  type MfaRepoEnrollResult,
+  type MfaRepoStatus,
+  type MfaRepoVerifyResult,
 } from './repository.js';
 
 type Row = Record<string, unknown>;
@@ -108,6 +113,17 @@ export class SupabaseEdgeRepository implements AppRepository {
       }
       if (parsed.code === 'INVALID_CREDENTIALS') {
         throw new Error('INVALID_CREDENTIALS');
+      }
+      if (parsed.code === 'INVALID_OTP') {
+        throw new Error('INVALID_OTP');
+      }
+      if (parsed.code === 'NOT_FOUND') {
+        throw new Error('NOT_FOUND');
+      }
+      if (parsed.code === 'PROVIDER_DISABLED') {
+        throw new Error(
+          `PROVIDER_DISABLED:${parsed.error ?? 'Provider OAuth belum aktif'}`
+        );
       }
       if (parsed.code === 'VALIDATION_ERROR') {
         throw new Error(`VALIDATION_ERROR:${parsed.error ?? 'Input tidak valid'}`);
@@ -325,32 +341,103 @@ export class SupabaseEdgeRepository implements AppRepository {
     return row ? this.mapUser(row) : null;
   }
 
+  private mapAuthLoginResult(res: Row): AuthRepoLoginResult {
+    const rawUser = (res.user as Row | undefined) ?? res;
+    return {
+      user: this.mapUser(rawUser),
+      accessToken: typeof res.accessToken === 'string' ? res.accessToken : undefined,
+      refreshToken: typeof res.refreshToken === 'string' ? res.refreshToken : undefined,
+      mfaRequired: Boolean(res.mfaRequired),
+      mfaFactorId: typeof res.mfaFactorId === 'string' ? res.mfaFactorId : null,
+      aal: res.aal === 'aal2' ? 'aal2' : 'aal1',
+    };
+  }
+
   async registerAuthAccount(input: {
     fullName: string;
     email: string;
     password: string;
     educationLevel?: EducationLevel;
     major?: string;
-  }): Promise<UserProfileRecord> {
-    const row = await this.invoke<Row>('authRegister', input);
-    return this.mapUser(row);
+  }): Promise<AuthRepoLoginResult> {
+    const res = await this.invoke<Row>('authRegister', input);
+    return this.mapAuthLoginResult(res);
   }
 
   async authenticateWithPassword(
     email: string,
     password: string
-  ): Promise<UserProfileRecord> {
-    const row = await this.invoke<Row>('authLogin', { email, password });
-    return this.mapUser(row);
+  ): Promise<AuthRepoLoginResult> {
+    const res = await this.invoke<Row>('authLogin', { email, password });
+    return this.mapAuthLoginResult(res);
   }
 
-  async loginDemoAccount(): Promise<UserProfileRecord> {
-    const row = await this.invoke<Row>('authDemoLogin', {});
-    return this.mapUser(row);
+  async loginDemoAccount(): Promise<AuthRepoLoginResult> {
+    const res = await this.invoke<Row>('authDemoLogin', {});
+    return this.mapAuthLoginResult(res);
   }
 
   async requestPasswordReset(email: string, redirectTo?: string): Promise<void> {
     await this.invoke('authForgotPassword', { email, redirectTo });
+  }
+
+  async getAuthCapabilities(): Promise<AuthRepoCapabilities> {
+    return this.invoke<AuthRepoCapabilities>('authCapabilities', {});
+  }
+
+  async getGoogleOAuthUrl(input: {
+    redirectTo: string;
+    codeChallenge: string;
+  }): Promise<{ enabled: boolean; url?: string }> {
+    return this.invoke<{ enabled: boolean; url?: string }>(
+      'authOAuthGoogleUrl',
+      input
+    );
+  }
+
+  async exchangeGoogleOAuth(input: {
+    authCode?: string;
+    codeVerifier?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<AuthRepoLoginResult> {
+    const res = await this.invoke<Row>('authOAuthExchange', input);
+    return this.mapAuthLoginResult(res);
+  }
+
+  async listMfaStatus(userId: string): Promise<MfaRepoStatus> {
+    return this.invoke<MfaRepoStatus>('mfaListStatus', { userId });
+  }
+
+  async enrollMfaTotp(input: {
+    userId: string;
+    email: string;
+    friendlyName?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<MfaRepoEnrollResult> {
+    return this.invoke<MfaRepoEnrollResult>('mfaEnroll', input);
+  }
+
+  async verifyMfaTotp(input: {
+    userId: string;
+    factorId: string;
+    code: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<MfaRepoVerifyResult> {
+    const res = await this.invoke<Row>('mfaVerify', input);
+    return {
+      verified: true,
+      user: this.mapUser((res.user as Row | undefined) ?? res),
+      accessToken: typeof res.accessToken === 'string' ? res.accessToken : undefined,
+      refreshToken: typeof res.refreshToken === 'string' ? res.refreshToken : undefined,
+      aal: 'aal2',
+    };
+  }
+
+  async unenrollMfaTotp(input: { userId: string; factorId: string }): Promise<void> {
+    await this.invoke('mfaUnenroll', input);
   }
 
   async updateUserProfile(

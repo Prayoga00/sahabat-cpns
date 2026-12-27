@@ -315,7 +315,7 @@ export function AnalyticsPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* A. Hero Banner Card */}
-      <Card className="overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
+      <Card className="gap-0 overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
         <div className="hero-brand-surface flex flex-col justify-between gap-5 p-5 sm:p-7 lg:flex-row lg:items-center">
           <div className="flex max-w-2xl flex-col gap-3">
             <h2 className="font-heading text-2xl font-extrabold tracking-tight text-inherit sm:text-3xl">

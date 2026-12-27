@@ -4,7 +4,7 @@ import {
   Award,
   BarChart3,
   BookOpen,
-  Calendar,
+  Building2,
   Clock,
   Flame,
   Layers,
@@ -27,7 +27,6 @@ import {
   YAxis,
 } from "recharts";
 import {
-  DEMO_ANALYTICS_ATTEMPT_ID,
   fetchAnalytics,
   fetchPackages,
   fetchPinnedFormations,
@@ -116,12 +115,13 @@ export function DashboardPage() {
     [attempts]
   );
 
-  const latestSubmittedId =
-    submittedAttempts[0]?.id ?? DEMO_ANALYTICS_ATTEMPT_ID;
+  const latestSubmittedAttempt = submittedAttempts[0] ?? null;
+  const latestSubmittedId = latestSubmittedAttempt?.id ?? null;
 
   const { data: latestAnalytics } = useQuery({
-    queryKey: ["analytics", latestSubmittedId, "ALL"],
-    queryFn: () => fetchAnalytics(latestSubmittedId, "ALL"),
+    queryKey: ["analytics", latestSubmittedId ?? "none", "ALL"],
+    queryFn: () => fetchAnalytics(latestSubmittedId!, "ALL"),
+    enabled: Boolean(latestSubmittedId),
   });
 
   const activeReg = regulationsData?.regulations.find(
@@ -129,8 +129,9 @@ export function DashboardPage() {
   );
   const durationMinutes = activeReg?.durationMinutes ?? 100;
 
+  const pinnedFormations = pinnedData?.pinned ?? [];
   const primaryPin =
-    pinnedData?.pinned.find((p) => p.isPrimary) ?? pinnedData?.pinned[0];
+    pinnedFormations.find((p) => p.isPrimary) ?? pinnedFormations[0];
   const primaryRanking =
     latestAnalytics?.ranking3x.find((r) => r.isPrimary) ??
     latestAnalytics?.ranking3x[0];
@@ -230,8 +231,8 @@ export function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* 1. Hero Welcome + Calibrated Regulation Footer Strip */}
-      <Card className="overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
+      {/* 1. Hero Welcome + Calibrated Regulation & Formasi Footer Strip */}
+      <Card className="gap-0 overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
         <div className="hero-welcome-surface flex flex-col justify-between gap-5 p-5 sm:p-6 md:flex-row md:items-center">
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -256,11 +257,11 @@ export function DashboardPage() {
                 Halo, {profile?.fullName ?? "Calon ASN 2026"}
               </h2>
               <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                Pantau perkembangan nilai SKD, validasi passing grade jalur{" "}
+                Pantau perkembangan nilai SKD, validasi passing grade{" "}
                 <strong className="font-semibold text-foreground">
-                  {activeReg?.label ?? "Umum"}
+                  {activeReg?.label ?? "Jalur Umum (Reguler)"}
                 </strong>
-                , dan ukur posisi pada kuota 3x SKB formasi impian Anda.
+                , dan ukur posisi pada kuota 3× SKB formasi impian Anda.
               </p>
             </div>
           </div>
@@ -280,43 +281,64 @@ export function DashboardPage() {
               variant="outline"
               className="min-h-10 rounded-xl bg-card px-4 font-semibold"
             >
-              <Link to={`/analisa/${latestSubmittedId}`}>Evaluasi Terakhir</Link>
+              <Link to={latestSubmittedId ? `/analisa/${latestSubmittedId}` : "/analisa"}>
+                Evaluasi Terakhir
+              </Link>
             </Button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/50 px-5 py-3 text-xs sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/75 bg-muted/45 px-5 py-3.5 text-xs sm:px-6">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
-              <Calendar className="size-3.5 text-primary" />
-              Target Utama:
+            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              <Building2 className="size-3.5 text-primary" aria-hidden="true" />
+              <span>Tahap Formasi:</span>
             </span>
             <Badge
               variant="outline"
-              className="rounded-md border-primary/25 bg-accent/60 font-mono text-[11px] font-semibold text-primary tabular-nums"
+              className={cn(
+                "rounded-md font-mono text-[11px] font-semibold tabular-nums",
+                primaryPin
+                  ? "border-primary/25 bg-accent/70 text-primary"
+                  : "border-warning/40 bg-warning/15 text-foreground"
+              )}
             >
               {primaryPin
                 ? `${primaryPin.formation.institutionCode} · Rasio 1:${primaryPin.formation.tighteningRatio}`
-                : "Belum ada pin formasi"}
+                : "Belum ada pin formasi (0/3)"}
             </Badge>
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
               <span
-                className="size-2 rounded-full bg-success"
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  primaryPin ? "bg-success" : "bg-warning"
+                )}
                 aria-hidden="true"
               />
-              {primaryPin
-                ? primaryPin.formation.positionName
-                : "Pilih 1 formasi utama + 2 pembanding"}
+              {primaryPin ? (
+                <span>
+                  <strong className="font-semibold text-foreground">
+                    {primaryPin.formation.positionName}
+                  </strong>{" "}
+                  ({pinnedFormations.length}/3 slot target)
+                </span>
+              ) : (
+                <span>Pilih 1 formasi utama + 2 pembanding</span>
+              )}
             </span>
           </div>
 
-          <Link
-            to="/formasi"
-            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="min-h-8 rounded-lg border-primary/25 bg-card px-3 text-xs font-semibold text-primary shadow-2xs hover:bg-accent"
           >
-            Atur Target Formasi
-            <ArrowRight className="size-3.5" />
-          </Link>
+            <Link to="/formasi">
+              {primaryPin ? "Kelola Target Formasi" : "Atur Target Formasi"}
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
         </div>
       </Card>
 
@@ -463,7 +485,7 @@ export function DashboardPage() {
               size="sm"
               className="min-h-9 rounded-xl font-bold"
             >
-              <Link to={`/analisa/${latestSubmittedId}`}>
+              <Link to={latestSubmittedId ? `/analisa/${latestSubmittedId}` : "/analisa"}>
                 <BarChart3 data-icon="inline-start" />
                 Analisis Belajar
               </Link>
@@ -677,23 +699,35 @@ export function DashboardPage() {
           </CardHeader>
 
           <CardContent className="flex flex-1 flex-col gap-2 px-5 pt-1 pb-5">
-            {priorityTopics.map((topic) => (
-              <Link
-                key={topic.topicId}
-                to={topic.recommendedMaterialPath}
-                className="flex min-h-11 items-center justify-between gap-2 rounded-xl border bg-muted/35 px-3 py-2 text-xs transition-colors hover:border-primary hover:bg-accent/50"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold text-foreground">
-                    {topic.topicName}
+            {priorityTopics.length > 0 ? (
+              priorityTopics.map((topic) => (
+                <Link
+                  key={topic.topicId}
+                  to={topic.recommendedMaterialPath}
+                  className="flex min-h-11 items-center justify-between gap-2 rounded-xl border bg-muted/35 px-3 py-2 text-xs transition-colors hover:border-primary hover:bg-accent/50"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold text-foreground">
+                      {topic.topicName}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      {topic.category} · Penguasaan {topic.accuracyPercent}%
+                    </div>
                   </div>
-                  <div className="text-[11px] text-muted-foreground tabular-nums">
-                    {topic.category} · Penguasaan {topic.accuracyPercent}%
-                  </div>
-                </div>
-                <ArrowRight className="size-3.5 shrink-0 text-primary" />
-              </Link>
-            ))}
+                  <ArrowRight className="size-3.5 shrink-0 text-primary" />
+                </Link>
+              ))
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed bg-muted/25 px-4 py-5 text-center">
+                <p className="text-xs font-semibold text-foreground">
+                  Belum ada riwayat evaluasi Tryout SKD
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Mulai pelajari 26 modul materi atau latih kecepatan per subtes
+                  lewat Drilling Soal di bawah.
+                </p>
+              </div>
+            )}
           </CardContent>
 
           <CardFooter className="mt-auto grid grid-cols-1 gap-2.5 border-t bg-muted/30 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-1 xl:grid-cols-2">

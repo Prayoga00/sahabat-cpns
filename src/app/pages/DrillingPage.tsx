@@ -495,7 +495,7 @@ function DrillingConfigurator({
   return (
     <div className="flex flex-col gap-6">
       {/* 1. Hero Banner (EduCAT Sahabat CPNS Surface + Referensi Drilling Summary Pills) */}
-      <Card className="overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
+      <Card className="gap-0 overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
         <div className="hero-welcome-surface flex flex-col justify-between gap-5 p-5 sm:p-6 lg:flex-row lg:items-center">
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -2046,7 +2046,7 @@ function DrillingResultView({
   return (
     <div className="flex flex-col gap-6">
       {/* Hero Evaluasi Drilling */}
-      <Card className="overflow-hidden rounded-2xl border-0 p-0 shadow-sm">
+      <Card className="gap-0 overflow-hidden rounded-2xl border-0 p-0 shadow-sm">
         <div
           className={cn(
             "flex flex-col justify-between gap-4 p-5 sm:p-6 lg:flex-row lg:items-center",

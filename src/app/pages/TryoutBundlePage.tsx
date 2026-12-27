@@ -151,7 +151,7 @@ export function TryoutBundlePage() {
       </div>
 
       {/* Bundle Series Header Card */}
-      <Card className="overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
+      <Card className="gap-0 overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
         <div className="hero-welcome-surface flex flex-col justify-between gap-5 p-5 sm:p-6 lg:flex-row lg:items-center">
           <div className="flex max-w-2xl flex-col gap-2.5">
             <div className="flex flex-wrap items-center gap-2">

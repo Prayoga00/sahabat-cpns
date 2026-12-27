@@ -1354,6 +1354,20 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ data: data ?? [] });
     }
 
+    if (action === "listDrillingSessionRefs") {
+      const userId = String(payload.userId ?? "");
+      const limit = Math.min(Math.max(Math.round(Number(payload.limit ?? 30)), 1), 100);
+      const { data, error } = await supabase
+        .from("drilling_sessions")
+        .select("id, question_refs, created_at, started_at")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .order("started_at", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
     return jsonResponse({ error: `Unknown action: ${action}` }, 400);
   } catch (err) {
     console.error("[sahabat-cpns-api] error:", err);

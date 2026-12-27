@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { AuthMfaFactorInfo, FormationsQueryParams } from '../../src/types/api.js';
+import type { DrillingSessionRefRecord } from './drilling-selector.js';
 import {
   buildTotpUri,
   generateBase32Secret,
@@ -239,6 +240,10 @@ export interface AppRepository {
     gradedSummary: DrillingGradedSummary;
   }): Promise<StoredDrillingSession>;
   listDrillingHistoryRecords(userId: string): Promise<DrillingHistoryItem[]>;
+  listDrillingSessionRefs(
+    userId: string,
+    limit?: number
+  ): Promise<DrillingSessionRefRecord[]>;
 }
 
 export function buildUpdatedPinnedList(
@@ -904,6 +909,22 @@ export class LocalSeedRepository implements AppRepository {
       }
     }
     return out;
+  }
+
+  async listDrillingSessionRefs(
+    userId: string,
+    limit = 30
+  ): Promise<DrillingSessionRefRecord[]> {
+    return Array.from(this.drillingSessions.values())
+      .reverse()
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+      .slice(0, limit)
+      .map((s) => ({
+        id: s.id,
+        questionRefs: s.questionRefs,
+        createdAt: s.startedAt,
+      }));
   }
 
   async createDrillingSessionRecord(input: {
@@ -1828,6 +1849,29 @@ export class PrismaAppRepository implements AppRepository {
       orderBy: { id: 'asc' },
     });
     return rows;
+  }
+
+  async listDrillingSessionRefs(
+    userId: string,
+    limit = 30
+  ): Promise<DrillingSessionRefRecord[]> {
+    const rows = await this.prisma.drillingSession.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        questionRefs: true,
+        createdAt: true,
+      },
+      orderBy: [{ createdAt: 'desc' }, { startedAt: 'desc' }],
+      take: limit,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      questionRefs: Array.isArray(row.questionRefs)
+        ? (row.questionRefs as unknown as DrillingSessionQuestionRef[])
+        : [],
+      createdAt: row.createdAt,
+    }));
   }
 
   async createDrillingSessionRecord(input: {

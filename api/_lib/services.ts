@@ -39,6 +39,10 @@ import type {
   StoredDrillingSession,
 } from '../../src/types/drilling.js';
 import { getExamCache, type ExamCacheAdapter } from './cache.js';
+import {
+  buildDrillingSeenStats,
+  selectDrillingQuestionsStratified,
+} from './drilling-selector.js';
 import { getRepository, type AppRepository, type DrillingPoolQuestionMeta } from './repository.js';
 import {
   buildAnalyticsPayload,
@@ -1321,59 +1325,6 @@ const submitDrillingSchema = z.object({
     .optional(),
 });
 
-function fisherYatesShuffle<T>(items: T[]): T[] {
-  const arr = items.slice();
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
-  }
-  return arr;
-}
-
-function allocateDrillingPoolProportionally(
-  poolsByTopicId: Array<{ topicId: string; pool: DrillingPoolQuestionMeta[] }>,
-  targetCount: number,
-  shuffle: boolean
-): DrillingPoolQuestionMeta[] {
-  const nonEmpty = poolsByTopicId.filter((p) => p.pool.length > 0);
-  const totalAvailable = nonEmpty.reduce((acc, p) => acc + p.pool.length, 0);
-  if (totalAvailable === 0) return [];
-
-  const capped = Math.min(targetCount, totalAvailable);
-  const exact = nonEmpty.map((entry) => ({
-    ...entry,
-    exactShare: (entry.pool.length * capped) / totalAvailable,
-  }));
-
-  const quotas = exact.map((e) => ({
-    topicId: e.topicId,
-    pool: shuffle ? fisherYatesShuffle(e.pool) : e.pool.slice(),
-    take: Math.min(e.pool.length, Math.floor(e.exactShare)),
-    remainder: e.exactShare - Math.floor(e.exactShare),
-  }));
-
-  let assigned = quotas.reduce((sum, q) => sum + q.take, 0);
-  const byRemainder = quotas
-    .slice()
-    .sort((a, b) => b.remainder - a.remainder);
-
-  while (assigned < capped) {
-    let added = false;
-    for (const q of byRemainder) {
-      if (assigned >= capped) break;
-      if (q.take < q.pool.length) {
-        q.take += 1;
-        assigned += 1;
-        added = true;
-      }
-    }
-    if (!added) break;
-  }
-
-  const picked = quotas.flatMap((q) => q.pool.slice(0, q.take));
-  return shuffle ? fisherYatesShuffle(picked) : picked;
-}
-
 function sanitizeDrillingQuestions(
   ordered: Array<{ questionNumber: number; question: QuestionRecord }>
 ): SanitizedQuestion[] {
@@ -1525,16 +1476,25 @@ export async function startDrillingService(
     throw new DomainApiError(400, 'VALIDATION_ERROR', 'Submateri drilling tidak ditemukan');
   }
 
-  const pool = await repo.listDrillingQuestionPool(chosenTopics.map((t) => t.id));
+  const [pool, recentSessionRefs] = await Promise.all([
+    repo.listDrillingQuestionPool(chosenTopics.map((t) => t.id)),
+    parsed.data.shuffle
+      ? repo.listDrillingSessionRefs(userId, 30)
+      : Promise.resolve([]),
+  ]);
+  const seenStats = parsed.data.shuffle
+    ? buildDrillingSeenStats(recentSessionRefs)
+    : undefined;
   const poolByTopicId = chosenTopics.map((t) => ({
     topicId: t.id,
     pool: pool.filter((q) => q.topicId === t.id),
   }));
 
-  const pickedMeta = allocateDrillingPoolProportionally(
+  const pickedMeta = selectDrillingQuestionsStratified<DrillingPoolQuestionMeta>(
     poolByTopicId,
     parsed.data.questionCount,
-    parsed.data.shuffle
+    parsed.data.shuffle,
+    seenStats
   );
   if (pickedMeta.length === 0) {
     throw new DomainApiError(404, 'NOT_FOUND', 'Soal drilling belum tersedia untuk topik terpilih');

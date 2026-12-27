@@ -1124,11 +1124,12 @@ function DrillingConfigurator({
                     className="flex items-center gap-2 text-xs font-semibold"
                   >
                     <Shuffle className="size-3.5 text-primary" />
-                    Acak urutan soal dari bank soal
+                    Acak &amp; rotasi soal per tipe setiap mulai test
                   </FieldLabel>
                   <FieldDescription className="text-xs">
-                    Membantu melatih refleks perpindahan materi agar tidak
-                    menghafal urutan nomor.
+                    Setiap klik mulai test akan memilih komposisi soal baru di
+                    tiap tipe soal, memprioritaskan soal yang belum pernah
+                    dikerjakan.
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -1181,7 +1182,7 @@ function DrillingConfigurator({
             onClick={handleLaunch}
           >
             <Timer data-icon="inline-start" />
-            {launching ? "Menyiapkan Soal…" : "Mulai Latihan Drilling"}
+            {launching ? "Menyiapkan Soal…" : "Mulai Test Drilling"}
             <ArrowRight data-icon="inline-end" />
           </Button>
         </CardContent>

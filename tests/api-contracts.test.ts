@@ -816,6 +816,31 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
     const drillHttp = await callMock(drillingHandler, 'GET', { action: 'meta' });
     expect(drillHttp.status).toBe(200);
     expect((drillHttp.payload as { totalQuestions: number }).totalQuestions).toBe(3052);
+
+    // Setiap POST /api/drilling action=start berurutan menghasilkan komposisi acak non-berulang
+    const httpStarts = [];
+    for (let i = 0; i < 3; i += 1) {
+      const resp = await callMock(drillingHandler, 'POST', {}, {
+        action: 'start',
+        selectedTopicSlugs: ['twk-nasionalisme', 'twk-integritas', 'twk-bela-negara'],
+        questionCount: 10,
+        timingMode: 'TOTAL',
+        durationMinutes: 10,
+        perQuestionSeconds: 50,
+        shuffle: true,
+      });
+      expect(resp.status).toBe(200);
+      httpStarts.push(resp.payload as { sessionId: string; questions: Array<{ id: string; topicSlug: string }> });
+    }
+    const allHttpIds = httpStarts.flatMap((s) => s.questions.map((q) => q.id));
+    expect(new Set(allHttpIds).size).toBe(30);
+    expect(new Set(httpStarts.map((s) => s.sessionId)).size).toBe(3);
+    for (const s of httpStarts) {
+      const topicSet = new Set(s.questions.map((q) => q.topicSlug));
+      expect(topicSet.has('twk-nasionalisme')).toBe(true);
+      expect(topicSet.has('twk-integritas')).toBe(true);
+      expect(topicSet.has('twk-bela-negara')).toBe(true);
+    }
   });
 
   it('SupabaseEdgeRepository memanggil Edge Function dengan Bearer token dan hasPersistentApi menerima mode supabase', async () => {

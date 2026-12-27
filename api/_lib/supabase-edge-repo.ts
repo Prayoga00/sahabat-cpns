@@ -29,6 +29,7 @@ import type {
   DrillingTimingMode,
   StoredDrillingSession,
 } from '../../src/types/drilling.js';
+import type { DrillingSessionRefRecord } from './drilling-selector.js';
 import {
   SEED_RANKING_SNAPSHOTS,
   type SeedRankingSnapshot,
@@ -788,6 +789,27 @@ export class SupabaseEdgeRepository implements AppRepository {
       category: r.category as TestCategory,
       subTopicTag: String(r.sub_topic_tag),
       difficulty: Number(r.difficulty ?? 2),
+    }));
+  }
+
+  async listDrillingSessionRefs(
+    userId: string,
+    limit = 30
+  ): Promise<DrillingSessionRefRecord[]> {
+    const rows = await this.invoke<Row[]>('listDrillingSessionRefs', {
+      userId,
+      limit,
+    });
+    return rows.map((r) => ({
+      id: String(r.id),
+      questionRefs: Array.isArray(r.question_refs)
+        ? (r.question_refs as DrillingSessionQuestionRef[])
+        : [],
+      createdAt: r.created_at
+        ? String(r.created_at)
+        : r.started_at
+        ? String(r.started_at)
+        : undefined,
     }));
   }
 

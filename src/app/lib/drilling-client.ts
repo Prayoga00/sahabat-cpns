@@ -1,4 +1,11 @@
 import {
+  buildDrillingSeenStats,
+  cryptoRandomFloat,
+  cryptoShuffle,
+  selectDrillingQuestionsStratified,
+  type DrillingSeenStats,
+} from "@api/_lib/drilling-selector";
+import {
   buildAnswerReviewAndTopics,
   gradeExamAnswers,
   IDEAL_SEC_PER_QUESTION,
@@ -154,15 +161,6 @@ function saveDrillingDb(db: StoredDrillingDb) {
   }
 }
 
-function shuffleItems<T>(items: T[]): T[] {
-  const copy = items.slice();
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
-  }
-  return copy;
-}
-
 /** Ringkasan bank soal & submateri resmi SKD 2026 per kategori. */
 export function getDrillingCurriculumMeta(): DrillingCategoryMeta[] {
   if (remoteDrillingMetaCache?.categories?.length) {
@@ -299,11 +297,12 @@ function buildDrillingTitle(
   return `Drilling ${catText} (${questionCount} Soal)`;
 }
 
-/** Membagi kuota jumlah soal secara merata/proporsional antar sub-topik dalam kategori. */
+/** Membagi kuota jumlah soal secara merata/terstratifikasi antar sub-topik dalam kategori. */
 function allocateQuestionsAcrossTopics(
   bucketQuestions: QuestionRecord[],
   targetCount: number,
-  shuffle: boolean
+  shuffle: boolean,
+  seenStats?: DrillingSeenStats
 ): QuestionRecord[] {
   if (targetCount <= 0 || bucketQuestions.length === 0) return [];
   const bySlug = new Map<string, QuestionRecord[]>();
@@ -312,45 +311,16 @@ function allocateQuestionsAcrossTopics(
     if (list) list.push(q);
     else bySlug.set(q.topicSlug, [q]);
   }
-  const topicEntries = Array.from(bySlug.entries()).map(([slug, list]) => ({
-    slug,
-    list: shuffle ? shuffleItems(list) : list,
+  const poolsByTopicId = Array.from(bySlug.entries()).map(([topicId, pool]) => ({
+    topicId,
+    pool,
   }));
-  if (topicEntries.length === 1) {
-    return topicEntries[0]!.list.slice(0, targetCount);
-  }
-
-  const totalAvail = bucketQuestions.length;
-  const quotas = topicEntries.map((entry) => {
-    const exact = (entry.list.length / totalAvail) * targetCount;
-    const floor = Math.min(entry.list.length, Math.floor(exact));
-    return {
-      ...entry,
-      count: floor,
-      remainder: exact - floor,
-    };
-  });
-
-  let assigned = quotas.reduce((sum, item) => sum + item.count, 0);
-  const byRemainder = quotas.slice().sort((a, b) => b.remainder - a.remainder);
-  let guard = 0;
-  while (assigned < targetCount && guard < 200) {
-    guard++;
-    for (const bucket of byRemainder) {
-      if (assigned >= targetCount) break;
-      const target = quotas.find((q) => q.slug === bucket.slug)!;
-      if (target.count < target.list.length) {
-        target.count += 1;
-        assigned += 1;
-      }
-    }
-  }
-
-  const picked: QuestionRecord[] = [];
-  for (const entry of quotas) {
-    picked.push(...entry.list.slice(0, entry.count));
-  }
-  return shuffle ? shuffleItems(picked) : picked;
+  return selectDrillingQuestionsStratified(
+    poolsByTopicId,
+    targetCount,
+    shuffle,
+    seenStats
+  );
 }
 
 /** Memulai sesi drilling baru dan menyimpannya ke riwayat lokal. */
@@ -365,6 +335,17 @@ export function startDrillingSession(
     throw new Error("Pilih minimal satu kategori atau submateri terlebih dahulu.");
   }
 
+  const db = loadDrillingDb();
+  const seenStats = config.shuffle
+    ? buildDrillingSeenStats(
+        db.sessions.slice(0, 30).map((s) => ({
+          id: s.sessionId,
+          questionRefs: s.questionRefs,
+          createdAt: s.startedAt,
+        }))
+      )
+    : undefined;
+
   const allocation = estimateCategoryDistribution(
     config.selectedTopicSlugs,
     config.questionCount
@@ -377,12 +358,29 @@ export function startDrillingSession(
       ...allocateQuestionsAcrossTopics(
         bucketQuestions,
         alloc.count,
-        config.shuffle
+        config.shuffle,
+        seenStats
       )
     );
   }
 
-  const finalQuestions = config.shuffle ? shuffleItems(selectedPool) : selectedPool;
+  let finalQuestions =
+    config.shuffle && allocation.length > 1
+      ? cryptoShuffle(selectedPool)
+      : selectedPool;
+  if (
+    config.shuffle &&
+    allocation.length > 1 &&
+    finalQuestions.length >= 2 &&
+    seenStats?.lastFirstQuestionId &&
+    finalQuestions[0]?.id === seenStats.lastFirstQuestionId
+  ) {
+    const swapIdx = 1 + Math.floor(cryptoRandomFloat() * (finalQuestions.length - 1));
+    finalQuestions = finalQuestions.slice();
+    const tmp = finalQuestions[0]!;
+    finalQuestions[0] = finalQuestions[swapIdx]!;
+    finalQuestions[swapIdx] = tmp;
+  }
   const orderedQuestions = finalQuestions.map((q, idx) => ({
     questionNumber: idx + 1,
     question: q,
@@ -404,14 +402,17 @@ export function startDrillingSession(
 
   const now = new Date();
   const serverEndTime = new Date(now.getTime() + totalDurationMs).toISOString();
-  const sessionId = `drill-${Date.now()}`;
+  const sessionSuffix =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID().slice(0, 8)
+      : Math.floor(cryptoRandomFloat() * 1e9).toString(36);
+  const sessionId = `drill-${Date.now()}-${sessionSuffix}`;
   const title = buildDrillingTitle(
     categories,
     config.selectedTopicSlugs,
     orderedQuestions.length
   );
 
-  const db = loadDrillingDb();
   // Tandai sesi aktif sebelumnya sebagai ditinggalkan jika pengguna memulai baru
   db.sessions = db.sessions.map((s) =>
     s.status === "IN_PROGRESS"

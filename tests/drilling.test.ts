@@ -372,4 +372,75 @@ describe("Drilling Soal TWK, TIU & TKP (10, 20, 30, 40 Menit)", () => {
 
     expect(result.answers.every((a) => Boolean(a.imageUrl))).toBe(true);
   });
+
+  it("mengacak soal merata tiap tipe soal dan tidak mengulang soal antar klik mulai test hingga bank habis", () => {
+    // tiu-figural-matriks (12 soal) + twk-checks-and-balances (22 soal) = 34 soal total
+    const config = {
+      selectedTopicSlugs: ["tiu-figural-matriks", "twk-checks-and-balances"],
+      questionCount: 10,
+      timingMode: "TOTAL" as const,
+      durationMinutes: 20 as const,
+      perQuestionSeconds: 50,
+      shuffle: true,
+    };
+
+    const run1 = startDrillingSession(config);
+    const run2 = startDrillingSession(config);
+    const run3 = startDrillingSession(config);
+    const run4 = startDrillingSession(config);
+
+    const ids1 = new Set(run1.questions.map((q) => q.id));
+    const ids2 = new Set(run2.questions.map((q) => q.id));
+    const ids3 = new Set(run3.questions.map((q) => q.id));
+    const ids4 = new Set(run4.questions.map((q) => q.id));
+
+    expect(new Set([run1.sessionId, run2.sessionId, run3.sessionId, run4.sessionId]).size).toBe(4);
+
+    // 3 klik berturut-turut (30 soal dari pool 34) harus bebas duplikasi 100%
+    expect([...ids1].filter((id) => ids2.has(id))).toHaveLength(0);
+    expect([...ids1].filter((id) => ids3.has(id))).toHaveLength(0);
+    expect([...ids2].filter((id) => ids3.has(id))).toHaveLength(0);
+
+    const combined3Runs = new Set([...ids1, ...ids2, ...ids3]);
+    expect(combined3Runs.size).toBe(30);
+
+    // Setiap run wajib mencakup seluruh tipe soal terpilih (>= 1 tiap topik)
+    for (const session of [run1, run2, run3]) {
+      const countsBySlug = new Map<string, number>();
+      for (const q of session.questions) {
+        countsBySlug.set(q.topicSlug, (countsBySlug.get(q.topicSlug) ?? 0) + 1);
+      }
+      expect(countsBySlug.get("tiu-figural-matriks") ?? 0).toBeGreaterThanOrEqual(1);
+      expect(countsBySlug.get("twk-checks-and-balances") ?? 0).toBeGreaterThanOrEqual(1);
+    }
+
+    // Run 4 harus mengambil semua 4 soal yang tersisa + menghindari soal dari Run 3 (sesi tepat sebelumnya)
+    const unseenInRun4 = [...ids4].filter((id) => !combined3Runs.has(id));
+    expect(unseenInRun4).toHaveLength(4);
+    expect([...ids4].filter((id) => ids3.has(id))).toHaveLength(0);
+    expect(run4.questions[0]?.id).not.toBe(run3.questions[0]?.id);
+  });
+
+  it("merotasi sub-tipe di dalam satu topik TWK dan tidak mengulang soal antar sesi", () => {
+    const config = {
+      selectedTopicSlugs: ["twk-bela-negara"],
+      questionCount: 10,
+      timingMode: "TOTAL" as const,
+      durationMinutes: 10 as const,
+      perQuestionSeconds: 50,
+      shuffle: true,
+    };
+
+    const s1 = startDrillingSession(config);
+    const s2 = startDrillingSession(config);
+
+    const ids1 = new Set(s1.questions.map((q) => q.id));
+    const ids2 = new Set(s2.questions.map((q) => q.id));
+    expect([...ids1].filter((id) => ids2.has(id))).toHaveLength(0);
+
+    const subGroups = new Set(
+      s1.questions.map((q) => q.subTopicTag.replace(/_?\d*(_no_\d+.*|_p\d+.*)$/, ""))
+    );
+    expect(subGroups.size).toBeGreaterThan(1);
+  });
 });

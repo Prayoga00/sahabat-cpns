@@ -9,9 +9,7 @@ import {
 } from "@/app/lib/totp-browser";
 import { useWorkspaceStore } from "@/app/store/workspace-store";
 import {
-  DEMO_USER_ID,
   SEED_REGULATIONS,
-  SEED_USERS,
 } from "@/data/seed-data";
 import type {
   ApiErrorResponse,
@@ -114,25 +112,14 @@ async function ensureLocalAccounts(): Promise<LocalAuthRecord[]> {
     const raw = window.localStorage.getItem(LOCAL_ACCOUNTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as LocalAuthRecord[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {
-    // Re-seed below
+    // Re-seed empty store below
   }
 
-  const demoUser = structuredClone(SEED_USERS[0]!);
-  const demoSalt = "demo-seed-salt-2026";
-  const demoHash = await sha256Hex(`${demoSalt}:SahabatCPNS2026!`);
-  const seeded: LocalAuthRecord[] = [
-    {
-      user: demoUser,
-      salt: demoSalt,
-      passwordHash: demoHash,
-      mfaFactors: [],
-    },
-  ];
-  saveLocalAccounts(seeded);
-  return seeded;
+  saveLocalAccounts([]);
+  return [];
 }
 
 function saveLocalAccounts(accounts: LocalAuthRecord[]): void {
@@ -371,12 +358,16 @@ export async function loginWithEmail(input: {
 
 export async function registerAccount(input: {
   fullName: string;
+  username?: string;
+  phoneNumber?: string;
   email: string;
   password: string;
   educationLevel?: EducationLevel;
   major?: string;
 }): Promise<AuthSuccessResponse> {
   const fullName = input.fullName.trim();
+  const username = input.username?.trim().toLowerCase() || undefined;
+  const phoneNumber = input.phoneNumber?.trim() || undefined;
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
@@ -384,6 +375,8 @@ export async function registerAccount(input: {
     const result = await postAuthApi<AuthSuccessResponse>({
       action: "register",
       fullName,
+      username,
+      phoneNumber,
       email,
       password,
       educationLevel: input.educationLevel,
@@ -407,6 +400,8 @@ export async function registerAccount(input: {
     id: generateLocalUuid(),
     email,
     fullName,
+    username: username ?? null,
+    phoneNumber: phoneNumber ?? null,
     selectedTrack: "UMUM",
     educationLevel: input.educationLevel ?? null,
     major: input.major?.trim() || null,
@@ -431,37 +426,10 @@ export async function registerAccount(input: {
   };
 }
 
-export async function loginDemoAccount(): Promise<AuthSuccessResponse> {
-  if (await hasPersistentApi()) {
-    const result = await postAuthApi<AuthSuccessResponse>({
-      action: "demo",
-    });
-    applyAuthenticatedScope(result.user);
-    return result;
-  }
-
-  const accounts = await ensureLocalAccounts();
-  const demo =
-    accounts.find((a) => a.user.id === DEMO_USER_ID)?.user ??
-    structuredClone(SEED_USERS[0]!);
-  setLocalSessionState({ userId: demo.id, mfaPending: false });
-  applyAuthenticatedScope(demo);
-  const reg =
-    SEED_REGULATIONS.find((r) => r.track === demo.selectedTrack) ??
-    SEED_REGULATIONS[0]!;
-  return {
-    authenticated: true,
-    mfaRequired: false,
-    aal: "aal1",
-    user: demo,
-    appliedRegulation: reg,
-  };
-}
-
 export async function startGoogleOAuthSignIn(): Promise<void> {
   if (!(await hasPersistentApi())) {
     throw new AuthClientError(
-      "Login Google OAuth memerlukan deployment dengan Supabase Auth aktif. Gunakan Generator Akun Gmail Cepat di bawah untuk masuk langsung.",
+      "Login Google OAuth memerlukan deployment dengan Supabase Auth aktif. Silakan daftar menggunakan alamat Gmail pada formulir di atas.",
       400,
       "PROVIDER_DISABLED"
     );
@@ -680,7 +648,7 @@ export async function requestPasswordResetEmail(
   return {
     ok: true,
     message:
-      "Jika email terdaftar pada sesi lokal, silakan gunakan Generator Gmail Cepat atau Akun Demo untuk masuk portal.",
+      "Jika email terdaftar pada sesi lokal, silakan daftar ulang dengan email lain atau masuk menggunakan kredensial Anda.",
   };
 }
 

@@ -200,6 +200,8 @@ export interface UserProfileRecord {
   id: string;
   email: string;
   fullName: string;
+  username?: string | null;
+  phoneNumber?: string | null;
   selectedTrack: ApplicantTrack;
   educationLevel: EducationLevel | null;
   major: string | null;

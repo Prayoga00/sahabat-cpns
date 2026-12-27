@@ -2,36 +2,6 @@ import QRCode from "qrcode";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-const FIRST_NAMES = [
-  "Raka",
-  "Nadia",
-  "Bagas",
-  "Siti",
-  "Dina",
-  "Fajar",
-  "Aulia",
-  "Ilham",
-  "Citra",
-  "Putri",
-  "Bayu",
-  "Anisa",
-];
-
-const LAST_NAMES = [
-  "Pratama",
-  "Kusuma",
-  "Rahmawati",
-  "Santoso",
-  "Wijaya",
-  "Nugroho",
-  "Kartika",
-  "Maulana",
-  "Permata",
-  "Saputra",
-  "Hidayat",
-  "Lestari",
-];
-
 function randomInt(max: number): number {
   if (typeof crypto !== "undefined" && crypto.getRandomValues) {
     const arr = new Uint32Array(1);
@@ -39,59 +9,6 @@ function randomInt(max: number): number {
     return arr[0]! % max;
   }
   return Math.floor(Math.random() * max);
-}
-
-export interface GeneratedGmailIdentity {
-  fullName: string;
-  email: string;
-  password: string;
-}
-
-export function generateGmailTestIdentity(
-  customPrefix?: string
-): GeneratedGmailIdentity {
-  const first = FIRST_NAMES[randomInt(FIRST_NAMES.length)]!;
-  const last = LAST_NAMES[randomInt(LAST_NAMES.length)]!;
-  const suffix = String(1000 + randomInt(9000));
-
-  const cleanCustom = customPrefix
-    ? customPrefix
-        .trim()
-        .toLowerCase()
-        .replace(/@gmail\.com$/i, "")
-        .replace(/[^a-z0-9._+-]/g, "")
-    : "";
-
-  const localPart = cleanCustom
-    ? `${cleanCustom}.${suffix}`
-    : `${first.toLowerCase()}.${last.toLowerCase()}.cpns${suffix}`;
-
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lower = "abcdefghijkmnopqrstuvwxyz";
-  const digits = "23456789";
-  const symbols = "!@#";
-  const pool = upper + lower + digits;
-
-  const chars = [
-    upper[randomInt(upper.length)]!,
-    lower[randomInt(lower.length)]!,
-    digits[randomInt(digits.length)]!,
-    symbols[randomInt(symbols.length)]!,
-  ];
-  for (let i = 0; i < 8; i++) {
-    chars.push(pool[randomInt(pool.length)]!);
-  }
-  // Shuffle deterministic characters
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
-  }
-
-  return {
-    fullName: `${first} ${last}`,
-    email: `${localPart}@gmail.com`,
-    password: chars.join(""),
-  };
 }
 
 export function generateBase32SecretBrowser(byteLength = 20): string {

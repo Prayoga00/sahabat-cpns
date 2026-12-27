@@ -14,7 +14,6 @@ import {
   getGoogleOAuthUrlService,
   getProfileService,
   loginAuthService,
-  loginDemoAuthService,
   registerAuthService,
   unenrollMfaTotpService,
   updateProfileTrackService,
@@ -84,19 +83,6 @@ export default withApiHandler(
           rt: tokens.refreshToken,
           mfa: response.mfaRequired === true,
           fid: tokens.mfaFactorId ?? undefined,
-          aal: 'aal1',
-        });
-        res.status(200).json(response);
-        return;
-      }
-
-      if (action === 'demo') {
-        const { response, tokens } = await loginDemoAuthService();
-        setSessionCookie(req, res, {
-          uid: response.user.id,
-          email: response.user.email,
-          at: tokens.accessToken,
-          rt: tokens.refreshToken,
           aal: 'aal1',
         });
         res.status(200).json(response);

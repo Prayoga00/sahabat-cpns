@@ -355,6 +355,8 @@ export class SupabaseEdgeRepository implements AppRepository {
 
   async registerAuthAccount(input: {
     fullName: string;
+    username?: string;
+    phoneNumber?: string;
     email: string;
     password: string;
     educationLevel?: EducationLevel;
@@ -369,11 +371,6 @@ export class SupabaseEdgeRepository implements AppRepository {
     password: string
   ): Promise<AuthRepoLoginResult> {
     const res = await this.invoke<Row>('authLogin', { email, password });
-    return this.mapAuthLoginResult(res);
-  }
-
-  async loginDemoAccount(): Promise<AuthRepoLoginResult> {
-    const res = await this.invoke<Row>('authDemoLogin', {});
     return this.mapAuthLoginResult(res);
   }
 

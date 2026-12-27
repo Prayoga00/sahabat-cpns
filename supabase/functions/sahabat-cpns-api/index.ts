@@ -20,12 +20,6 @@ function getServiceKey(): string {
   throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEYS");
 }
 
-const DEMO_USER_ID = "019488a0-0001-7000-8000-000000000001";
-const DEMO_USER_EMAIL = "calon.asn2026@sahabatcpns.id";
-const DEMO_USER_NAME = "Raka Pratama";
-const DEMO_USER_PASSWORD =
-  Deno.env.get("DEMO_ACCOUNT_PASSWORD") ?? "SahabatCPNS2026!";
-
 function createAdminClient(): SupabaseClient {
   const url = Deno.env.get("SUPABASE_URL");
   if (!url) throw new Error("Missing SUPABASE_URL");
@@ -171,51 +165,6 @@ async function ensurePublicUserProfile(
   return createdProfile;
 }
 
-async function ensureDemoAuthAccount(supabase: SupabaseClient): Promise<AnyRecord> {
-  const { data: existingAuth, error: authLookupErr } =
-    await supabase.auth.admin.getUserById(DEMO_USER_ID);
-  if (authLookupErr || !existingAuth?.user) {
-    const { error: createAuthErr } = await supabase.auth.admin.createUser({
-      id: DEMO_USER_ID,
-      email: DEMO_USER_EMAIL,
-      password: DEMO_USER_PASSWORD,
-      email_confirm: true,
-      user_metadata: { full_name: DEMO_USER_NAME },
-    });
-    if (
-      createAuthErr &&
-      !createAuthErr.message.toLowerCase().includes("already")
-    ) {
-      throw createAuthErr;
-    }
-  }
-
-  const { data: existingProfile, error: profErr } = await supabase
-    .from("users")
-    .select("*")
-    .eq("id", DEMO_USER_ID)
-    .maybeSingle();
-  if (profErr) throw profErr;
-  if (existingProfile) return existingProfile;
-
-  const { data: inserted, error: insErr } = await supabase
-    .from("users")
-    .insert({
-      id: DEMO_USER_ID,
-      email: DEMO_USER_EMAIL,
-      full_name: DEMO_USER_NAME,
-      auth_provider: "email",
-      selected_track: "UMUM",
-      education_level: "D4_S1",
-      major: "S-1 Teknik Informatika",
-      onboarding_completed: true,
-    })
-    .select("*")
-    .single();
-  if (insErr) throw insErr;
-  return inserted;
-}
-
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -301,6 +250,14 @@ Deno.serve(async (req: Request) => {
     if (action === "authRegister") {
       const email = String(payload.email ?? "").trim().toLowerCase();
       const fullName = String(payload.fullName ?? "").trim();
+      const username =
+        typeof payload.username === "string" && payload.username.trim()
+          ? payload.username.trim().toLowerCase()
+          : null;
+      const phoneNumber =
+        typeof payload.phoneNumber === "string" && payload.phoneNumber.trim()
+          ? payload.phoneNumber.trim()
+          : null;
       const password = String(payload.password ?? "");
       const educationLevel = payload.educationLevel
         ? String(payload.educationLevel)
@@ -322,7 +279,11 @@ Deno.serve(async (req: Request) => {
           email,
           password,
           email_confirm: true,
-          user_metadata: { full_name: fullName },
+          user_metadata: {
+            full_name: fullName,
+            ...(username ? { username } : {}),
+            ...(phoneNumber ? { phone_number: phoneNumber } : {}),
+          },
         });
 
       if (createErr || !createdAuth?.user) {
@@ -409,10 +370,6 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      if (email === DEMO_USER_EMAIL) {
-        await ensureDemoAuthAccount(supabase);
-      }
-
       const authClient = createAuthVerifyClient();
       const { data: authData, error: authErr } =
         await authClient.auth.signInWithPassword({ email, password });
@@ -443,25 +400,6 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (action === "authDemoLogin") {
-      const demoProfile = await ensureDemoAuthAccount(supabase);
-      const authClient = createAuthVerifyClient();
-      const { data: signed } = await authClient.auth.signInWithPassword({
-        email: DEMO_USER_EMAIL,
-        password: DEMO_USER_PASSWORD,
-      });
-      return jsonResponse({
-        data: {
-          user: demoProfile,
-          accessToken: signed?.session?.access_token ?? "",
-          refreshToken: signed?.session?.refresh_token ?? "",
-          mfaRequired: false,
-          mfaFactorId: null,
-          aal: "aal1",
-        },
-      });
-    }
-
     if (action === "authCapabilities") {
       const settings = await fetchAuthSettings();
       return jsonResponse({
@@ -480,7 +418,7 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(
           {
             error:
-              "Google OAuth belum diaktifkan di Supabase Dashboard (Authentication -> Providers -> Google). Aktifkan Google Client ID/Secret di Supabase, atau gunakan Generator Akun Gmail Cepat.",
+              "Google OAuth belum diaktifkan di Supabase Dashboard (Authentication -> Sign In / Providers -> Google). Aktifkan Client ID & Client Secret Google terlebih dahulu.",
             code: "PROVIDER_DISABLED",
           },
           400

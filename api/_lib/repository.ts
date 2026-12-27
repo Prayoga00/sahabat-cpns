@@ -99,6 +99,8 @@ export interface AppRepository {
   getUserById(userId: string): Promise<UserProfileRecord | null>;
   registerAuthAccount(input: {
     fullName: string;
+    username?: string;
+    phoneNumber?: string;
     email: string;
     password: string;
     educationLevel?: EducationLevel;
@@ -108,7 +110,6 @@ export interface AppRepository {
     email: string,
     password: string
   ): Promise<AuthRepoLoginResult>;
-  loginDemoAccount(): Promise<AuthRepoLoginResult>;
   requestPasswordReset(email: string, redirectTo?: string): Promise<void>;
   getAuthCapabilities(): Promise<AuthRepoCapabilities>;
   getGoogleOAuthUrl(input: {
@@ -424,6 +425,8 @@ export class LocalSeedRepository implements AppRepository {
 
   async registerAuthAccount(input: {
     fullName: string;
+    username?: string;
+    phoneNumber?: string;
     email: string;
     password: string;
     educationLevel?: EducationLevel;
@@ -439,6 +442,8 @@ export class LocalSeedRepository implements AppRepository {
       id,
       email: normalizedEmail,
       fullName: input.fullName.trim(),
+      username: input.username?.trim().toLowerCase() || null,
+      phoneNumber: input.phoneNumber?.trim() || null,
       selectedTrack: 'UMUM',
       educationLevel: input.educationLevel ?? null,
       major: input.major?.trim() || null,
@@ -479,22 +484,6 @@ export class LocalSeedRepository implements AppRepository {
       user,
       mfaRequired: Boolean(verifiedFactor),
       mfaFactorId: verifiedFactor?.id ?? null,
-      aal: 'aal1',
-    };
-  }
-
-  async loginDemoAccount(): Promise<AuthRepoLoginResult> {
-    const demo = SEED_USERS[0]!;
-    let user = this.users.get(demo.id);
-    if (!user) {
-      user = { ...demo };
-      this.users.set(user.id, user);
-      this.emailToUserId.set(user.email.toLowerCase(), user.id);
-    }
-    return {
-      user,
-      mfaRequired: false,
-      mfaFactorId: null,
       aal: 'aal1',
     };
   }
@@ -1106,6 +1095,8 @@ export class PrismaAppRepository implements AppRepository {
 
   async registerAuthAccount(input: {
     fullName: string;
+    username?: string;
+    phoneNumber?: string;
     email: string;
     password: string;
     educationLevel?: EducationLevel;
@@ -1171,38 +1162,6 @@ export class PrismaAppRepository implements AppRepository {
     ) {
       throw new Error('INVALID_CREDENTIALS');
     }
-    return {
-      user: {
-        id: u.id,
-        email: u.email,
-        fullName: u.fullName,
-        selectedTrack: u.selectedTrack,
-        educationLevel: u.educationLevel,
-        major: u.major,
-        onboardingCompleted: u.onboardingCompleted,
-      },
-      mfaRequired: false,
-      mfaFactorId: null,
-      aal: 'aal1',
-    };
-  }
-
-  async loginDemoAccount(): Promise<AuthRepoLoginResult> {
-    const demo = SEED_USERS[0]!;
-    const u = await this.prisma.user.upsert({
-      where: { id: demo.id },
-      update: {},
-      create: {
-        id: demo.id,
-        email: demo.email,
-        fullName: demo.fullName,
-        authProvider: 'email',
-        selectedTrack: demo.selectedTrack,
-        educationLevel: demo.educationLevel ?? null,
-        major: demo.major ?? null,
-        onboardingCompleted: demo.onboardingCompleted,
-      },
-    });
     return {
       user: {
         id: u.id,

@@ -2,19 +2,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
   Layers,
   Lock,
-  MailPlus,
   Moon,
-  RefreshCw,
   ShieldCheck,
-  Sparkles,
   Sun,
   Target,
   UserCheck,
@@ -27,11 +24,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   AuthenticatorQrSetupCard,
-  CopyableValueRow,
   TotpVerifyForm,
 } from "@/app/components/AuthenticatorDialog";
 import {
@@ -39,7 +35,6 @@ import {
   consumeGoogleOAuthCallbackIfPresent,
   enrollAuthenticatorTotp,
   fetchCurrentSession,
-  loginDemoAccount,
   loginWithEmail,
   logoutPortal,
   registerAccount,
@@ -47,11 +42,6 @@ import {
   startGoogleOAuthSignIn,
 } from "@/app/lib/auth-client";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
-import {
-  type GeneratedGmailIdentity,
-  generateGmailTestIdentity,
-} from "@/app/lib/totp-browser";
-import type { AuthMfaEnrollResponse, AuthSuccessResponse } from "@/types/api";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,27 +56,32 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import type { AuthMfaEnrollResponse, AuthSuccessResponse } from "@/types/api";
 
-type AuthMode = "login" | "register" | "generate-gmail" | "forgot";
+type AuthMode = "login" | "register" | "forgot";
 
 interface MfaChallengeState {
   factorId: string;
   email: string;
 }
 
-interface GeneratedMfaSetupState {
-  identity: GeneratedGmailIdentity;
+interface PostRegisterMfaState {
+  email: string;
   authRes: AuthSuccessResponse;
   enrollment: AuthMfaEnrollResponse;
 }
 
+interface FieldErrors {
+  phoneNumber?: string;
+  fullName?: string;
+  username?: string;
+  email?: string;
+  password?: string;
+}
+
 function GoogleLogoMark() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-4 shrink-0"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
@@ -107,16 +102,15 @@ function GoogleLogoMark() {
   );
 }
 
-interface FieldErrors {
-  fullName?: string;
-  email?: string;
-  password?: string;
-}
-
 function getSafeRedirectTarget(search: string): string {
   const params = new URLSearchParams(search);
   const raw = params.get("redirect") ?? "/dashboard";
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login") || raw.startsWith("/register")) {
+  if (
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw.startsWith("/login") ||
+    raw.startsWith("/register")
+  ) {
     return "/dashboard";
   }
   return raw;
@@ -124,6 +118,20 @@ function getSafeRedirectTarget(search: string): string {
 
 function isValidEmailFormat(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
+}
+
+function isValidUsernameFormat(value: string): boolean {
+  return /^[a-zA-Z0-9._]{3,40}$/.test(value.trim());
+}
+
+function getPasswordChecks(pw: string) {
+  return {
+    length: pw.length >= 8 && pw.length <= 64,
+    upper: /[A-Z]/.test(pw),
+    lower: /[a-z]/.test(pw),
+    number: /\d/.test(pw),
+    symbol: /[\W_]/.test(pw),
+  };
 }
 
 export function LoginPage() {
@@ -137,42 +145,36 @@ export function LoginPage() {
     : "login";
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [setupTotpAfterRegister, setSetupTotpAfterRegister] = useState(false);
 
-  const [touched, setTouched] = useState<{
-    fullName?: boolean;
-    email?: boolean;
-    password?: boolean;
-  }>({});
+  const [touched, setTouched] = useState<Partial<Record<keyof FieldErrors, boolean>>>({});
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
-  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  const [oauthSetupNotice, setOauthSetupNotice] = useState<string | null>(null);
   const [forgotNotice, setForgotNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isDemoLoading, setIsDemoLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isConsumingOAuth, setIsConsumingOAuth] = useState(false);
 
-  const [gmailPrefix, setGmailPrefix] = useState("");
-  const [generatedIdentity, setGeneratedIdentity] =
-    useState<GeneratedGmailIdentity>(() => generateGmailTestIdentity());
-  const [setupTotpAfterGenerate, setSetupTotpAfterGenerate] = useState(true);
-  const [generatedMfaSetup, setGeneratedMfaSetup] =
-    useState<GeneratedMfaSetupState | null>(null);
-  const [mfaChallenge, setMfaChallenge] = useState<MfaChallengeState | null>(
-    null
-  );
+  const [mfaChallenge, setMfaChallenge] = useState<MfaChallengeState | null>(null);
+  const [postRegisterMfa, setPostRegisterMfa] =
+    useState<PostRegisterMfaState | null>(null);
 
+  const phoneRef = useRef<HTMLInputElement>(null);
   const fullNameRef = useRef<HTMLInputElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const liveAnnouncerRef = useRef<HTMLDivElement>(null);
 
   const headingId = useId();
-  const gmailCheckboxId = useId();
+  const totpOptInId = useId();
   const redirectTarget = getSafeRedirectTarget(location.search);
 
   const {
@@ -203,10 +205,7 @@ export function LoginPage() {
     let active = true;
     const rawSearch = window.location.search;
     const rawHash = window.location.hash;
-    if (
-      !rawSearch.includes("code=") &&
-      !rawHash.includes("access_token=")
-    ) {
+    if (!rawSearch.includes("code=") && !rawHash.includes("access_token=")) {
       return;
     }
 
@@ -228,7 +227,7 @@ export function LoginPage() {
         const msg =
           err instanceof AuthClientError
             ? err.message
-            : "Gagal menyelesaikan login Google OAuth.";
+            : "Gagal menyelesaikan autentikasi Google OAuth.";
         setServerError(msg);
       })
       .finally(() => {
@@ -241,7 +240,12 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (sessionData && !sessionData.authenticated && sessionData.mfaRequired && sessionData.mfaFactorId) {
+    if (
+      sessionData &&
+      !sessionData.authenticated &&
+      sessionData.mfaRequired &&
+      sessionData.mfaFactorId
+    ) {
       setMfaChallenge((prev) =>
         prev ?? {
           factorId: sessionData.mfaFactorId!,
@@ -261,7 +265,7 @@ export function LoginPage() {
     }
   }, [resolvedTheme]);
 
-  if (!sessionLoading && sessionData?.authenticated && !generatedMfaSetup) {
+  if (!sessionLoading && sessionData?.authenticated && !postRegisterMfa) {
     return <Navigate to={redirectTarget} replace />;
   }
 
@@ -270,7 +274,7 @@ export function LoginPage() {
     setFieldErrors({});
     setTouched({});
     setServerError(null);
-    setOauthNotice(null);
+    setOauthSetupNotice(null);
     setForgotNotice(null);
     setShowPassword(false);
   };
@@ -280,22 +284,40 @@ export function LoginPage() {
     value: string,
     targetMode: AuthMode
   ): string | undefined => {
+    if (field === "phoneNumber" && targetMode === "register") {
+      const cleaned = value.replace(/[\s-]/g, "").trim();
+      if (cleaned && !/^\d{8,14}$/.test(cleaned)) {
+        return "Masukkan 8–14 digit nomor HP aktif tanpa +62 (misal: 81234567890).";
+      }
+    }
     if (field === "fullName" && targetMode === "register") {
       const trimmed = value.trim();
       if (!trimmed) return "Nama lengkap wajib diisi.";
       if (trimmed.length < 2) return "Masukkan minimal 2 karakter nama lengkap.";
     }
+    if (field === "username" && targetMode === "register") {
+      const trimmed = value.trim();
+      if (trimmed && !isValidUsernameFormat(trimmed)) {
+        return "Username minimal 3 karakter (hanya huruf, angka, titik, atau underscore).";
+      }
+    }
     if (field === "email") {
       const trimmed = value.trim();
-      if (!trimmed) return "Alamat email wajib diisi.";
+      if (!trimmed) return "Alamat email Gmail wajib diisi.";
       if (!isValidEmailFormat(trimmed)) {
-        return "Masukkan email dengan format yang benar (mis. nama@domain.id).";
+        return "Masukkan email dengan format yang benar (mis. nama@gmail.com).";
       }
     }
     if (field === "password" && targetMode !== "forgot") {
       if (!value) return "Kata sandi wajib diisi.";
-      if (targetMode === "register" && value.length < 8) {
-        return "Kata sandi minimal 8 karakter.";
+      if (targetMode === "register") {
+        const checks = getPasswordChecks(value);
+        if (!checks.length) {
+          return "Kata sandi harus 8–64 karakter.";
+        }
+        if (!checks.upper || !checks.lower || !checks.number || !checks.symbol) {
+          return "Gunakan kombinasi huruf besar, huruf kecil, angka, dan simbol.";
+        }
       }
     }
     return undefined;
@@ -343,20 +365,36 @@ export function LoginPage() {
   const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setServerError(null);
-    setOauthNotice(null);
+    setOauthSetupNotice(null);
     setForgotNotice(null);
 
     const nextErrors: FieldErrors = {
+      phoneNumber: validateSingleField("phoneNumber", phoneNumber, mode),
       fullName: validateSingleField("fullName", fullName, mode),
+      username: validateSingleField("username", username, mode),
       email: validateSingleField("email", email, mode),
       password: validateSingleField("password", password, mode),
     };
 
-    setTouched({ fullName: true, email: true, password: true });
+    setTouched({
+      phoneNumber: true,
+      fullName: true,
+      username: true,
+      email: true,
+      password: true,
+    });
     setFieldErrors(nextErrors);
 
+    if (nextErrors.phoneNumber) {
+      phoneRef.current?.focus();
+      return;
+    }
     if (nextErrors.fullName) {
       fullNameRef.current?.focus();
+      return;
+    }
+    if (nextErrors.username) {
+      usernameRef.current?.focus();
       return;
     }
     if (nextErrors.email) {
@@ -382,12 +420,38 @@ export function LoginPage() {
           toast.info("Masukkan kode 6 digit dari aplikasi Authenticator Anda.");
         }
       } else if (mode === "register") {
-        const res = await registerAccount({
+        const cleanedDigits = phoneNumber.replace(/[\s-]/g, "").trim();
+        const normalizedPhone = cleanedDigits ? `+62${cleanedDigits}` : undefined;
+        const authRes = await registerAccount({
           fullName,
+          username: username.trim().toLowerCase() || undefined,
+          phoneNumber: normalizedPhone,
           email,
           password,
         });
-        await completeAuthAndNavigate(res);
+
+        if (setupTotpAfterRegister) {
+          try {
+            const enrollment = await enrollAuthenticatorTotp(
+              "Google Authenticator / Authy"
+            );
+            setPostRegisterMfa({
+              email: authRes.user.email,
+              authRes,
+              enrollment,
+            });
+            toast.success(
+              "Akun berhasil dibuat! Pindai QR Code Authenticator untuk mengaktifkan 2FA."
+            );
+            return;
+          } catch {
+            toast.warning(
+              "Akun berhasil dibuat. Authenticator 2FA dapat diaktifkan kapan saja dari menu profil."
+            );
+          }
+        }
+
+        await completeAuthAndNavigate(authRes);
       } else {
         const res = await requestPasswordResetEmail(email);
         setForgotNotice(res.message);
@@ -406,59 +470,9 @@ export function LoginPage() {
     }
   };
 
-  const handleGenerateAndRegisterGmail = async (
-    e: FormEvent<HTMLFormElement>
-  ) => {
-    e.preventDefault();
-    setServerError(null);
-    setOauthNotice(null);
-    setIsSubmitting(true);
-    try {
-      const authRes = await registerAccount({
-        fullName: generatedIdentity.fullName,
-        email: generatedIdentity.email,
-        password: generatedIdentity.password,
-      });
-
-      if (setupTotpAfterGenerate) {
-        try {
-          const enrollment = await enrollAuthenticatorTotp(
-            "Google Authenticator / Authy"
-          );
-          setGeneratedMfaSetup({
-            identity: generatedIdentity,
-            authRes,
-            enrollment,
-          });
-          toast.success(
-            "Akun Gmail dibuat! Silakan pindai QR Code Authenticator di bawah."
-          );
-          return;
-        } catch {
-          toast.warning(
-            "Akun Gmail berhasil dibuat. Anda dapat mengaktifkan Authenticator nanti dari menu profil."
-          );
-        }
-      }
-
-      await completeAuthAndNavigate(authRes);
-    } catch (err) {
-      const msg =
-        err instanceof AuthClientError
-          ? err.message
-          : "Gagal membuat akun Gmail. Coba acak ulang alamat Gmail.";
-      setServerError(msg);
-      if (err instanceof AuthClientError && err.statusCode === 409) {
-        setGeneratedIdentity(generateGmailTestIdentity(gmailPrefix));
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleGoogleOAuth = async () => {
     setServerError(null);
-    setOauthNotice(null);
+    setOauthSetupNotice(null);
     setIsGoogleLoading(true);
     try {
       await startGoogleOAuthSignIn();
@@ -467,33 +481,15 @@ export function LoginPage() {
         err instanceof AuthClientError &&
         err.errorCode === "PROVIDER_DISABLED"
       ) {
-        setOauthNotice(err.message);
+        setOauthSetupNotice(err.message);
       } else {
         const msg =
           err instanceof AuthClientError
             ? err.message
-            : "Gagal memulai login Google OAuth.";
+            : "Gagal memulai autentikasi dengan Google.";
         setServerError(msg);
       }
       setIsGoogleLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    setServerError(null);
-    setOauthNotice(null);
-    setIsDemoLoading(true);
-    try {
-      const res = await loginDemoAccount();
-      await completeAuthAndNavigate(res);
-    } catch (err) {
-      const msg =
-        err instanceof AuthClientError
-          ? err.message
-          : "Gagal masuk ke akun demo. Silakan coba lagi.";
-      setServerError(msg);
-    } finally {
-      setIsDemoLoading(false);
     }
   };
 
@@ -504,22 +500,20 @@ export function LoginPage() {
     await refetchSession();
   };
 
-  const isBusy =
-    isSubmitting || isDemoLoading || isGoogleLoading || isConsumingOAuth;
+  const isBusy = isSubmitting || isGoogleLoading || isConsumingOAuth;
+  const pwChecks = getPasswordChecks(password);
+  const usernameOk = isValidUsernameFormat(username);
+  const emailOk = isValidEmailFormat(email);
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col">
       <a href="#login-form-region" className="skip-link">
-        Langsung ke formulir masuk portal
+        Langsung ke formulir akun portal
       </a>
 
-      <div
-        ref={liveAnnouncerRef}
-        aria-live="polite"
-        className="sr-only"
-      />
+      <div ref={liveAnnouncerRef} aria-live="polite" className="sr-only" />
 
-      {/* Header */}
+      {/* Top Navigation */}
       <header className="border-b border-border/70 bg-sidebar/90 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <a
@@ -581,159 +575,84 @@ export function LoginPage() {
       </header>
 
       {/* Main Split Portal Gate */}
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:gap-10 lg:py-12">
-        {/* Auth Card appears first on mobile so virtual keyboard never obscures the Sign In CTA */}
+      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:py-12">
+        {/* Auth Card appears first on mobile */}
         <section
           id="login-form-region"
           aria-labelledby={headingId}
           className="order-1 lg:order-2 lg:col-span-6"
         >
-          <Card className="mx-auto w-full max-w-lg rounded-2xl border-border/80 bg-card shadow-lg">
-            <CardHeader className="gap-4 pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          <Card className="mx-auto w-full max-w-[460px] rounded-3xl border-border/80 bg-card shadow-lg">
+            <CardHeader className="items-center text-center space-y-2 pb-4 pt-7 px-6 sm:px-8">
+              <div className="flex items-center justify-center gap-2">
                 <Badge
                   variant="secondary"
                   className="gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-accent-foreground"
                 >
-                  <ShieldCheck className="size-3.5 text-primary" />
-                  <span>Portal Peserta CPNS 2026</span>
+                  <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
+                  <span>
+                    {mfaChallenge || postRegisterMfa
+                      ? "Verifikasi 2FA Authenticator"
+                      : "Akun Portal Sahabat CPNS"}
+                  </span>
                 </Badge>
-
-                {(mfaChallenge || generatedMfaSetup) && (
-                  <Badge
-                    variant="outline"
-                    className="gap-1 rounded-full border-primary/30 bg-primary/5 px-2.5 py-0.5 text-[11px] font-semibold text-primary"
-                  >
-                    <KeyRound className="size-3" aria-hidden="true" />
-                    <span>Verifikasi 2FA</span>
-                  </Badge>
-                )}
               </div>
 
-              {!mfaChallenge && !generatedMfaSetup && mode !== "forgot" && (
-                <div
-                  role="tablist"
-                  aria-label="Pilih mode autentikasi"
-                  className="grid grid-cols-3 rounded-xl border border-border bg-muted p-1"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === "login"}
-                    onClick={() => switchMode("login")}
-                    className={cn(
-                      "min-h-9 rounded-lg px-2 text-xs font-bold transition-colors",
-                      mode === "login"
-                        ? "bg-card text-foreground shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Masuk
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === "register"}
-                    onClick={() => switchMode("register")}
-                    className={cn(
-                      "min-h-9 rounded-lg px-2 text-xs font-bold transition-colors",
-                      mode === "register"
-                        ? "bg-card text-foreground shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Daftar Akun
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === "generate-gmail"}
-                    onClick={() => switchMode("generate-gmail")}
-                    className={cn(
-                      "min-h-9 rounded-lg px-2 text-xs font-bold transition-colors inline-flex items-center justify-center gap-1",
-                      mode === "generate-gmail"
-                        ? "bg-card text-primary shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <MailPlus className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">Generate Gmail</span>
-                  </button>
-                </div>
-              )}
+              <CardTitle
+                id={headingId}
+                className="pt-1 text-2xl font-extrabold tracking-tight sm:text-[28px]"
+              >
+                {mfaChallenge
+                  ? "Masukkan Kode Authenticator"
+                  : postRegisterMfa
+                    ? "Aktifkan Authenticator 2FA"
+                    : mode === "register"
+                      ? "Gabung Sekarang"
+                      : mode === "login"
+                        ? "Masuk Portal"
+                        : "Pemulihan Kata Sandi"}
+              </CardTitle>
 
-              <div className="space-y-1.5">
-                <CardTitle
-                  id={headingId}
-                  className="text-2xl font-extrabold tracking-tight"
-                >
-                  {mfaChallenge
-                    ? "Verifikasi Authenticator (2FA)"
-                    : generatedMfaSetup
-                      ? "Aktifkan Authenticator Akun Gmail"
+              <CardDescription className="max-w-sm text-sm leading-relaxed">
+                {mfaChallenge
+                  ? `Masukkan kode 6 digit dari aplikasi Google Authenticator untuk akun ${mfaChallenge.email || "Anda"}.`
+                  : postRegisterMfa
+                    ? "Pindai QR Code di bawah dengan aplikasi Authenticator Anda, atau lewati dulu dan masuk langsung."
+                    : mode === "register"
+                      ? "Daftar dengan akun Gmail atau Google Anda agar riwayat Tryout CAT tersimpan otomatis."
                       : mode === "login"
-                        ? "Masuk ke Portal Belajar"
-                        : mode === "register"
-                          ? "Daftar Akun Peserta Baru"
-                          : mode === "generate-gmail"
-                            ? "Buat Akun Gmail Instan"
-                            : "Pemulihan Kata Sandi"}
-                </CardTitle>
-                <CardDescription className="text-sm leading-relaxed">
-                  {mfaChallenge
-                    ? `Akun ${mfaChallenge.email || "Anda"} dilindungi 2FA. Masukkan kode OTP 6 digit dari aplikasi Authenticator untuk melanjutkan.`
-                    : generatedMfaSetup
-                      ? "Akun Gmail baru Anda siap dipakai. Simpan kredensial di bawah lalu pindai QR Code dengan Google Authenticator atau Authy."
-                      : mode === "login"
-                        ? "Simpan progres Tryout CAT, riwayat Drilling 3.052 soal, dan target formasi di akun Anda."
-                        : mode === "register"
-                          ? "Buat akun pribadi gratis dalam 1 langkah agar skor dan pembahasan Anda tersimpan rapi."
-                          : mode === "generate-gmail"
-                            ? "Generate alamat @gmail.com unik beserta sandi kuat otomatis, lalu langsung pasang 2FA Authenticator untuk login aman."
-                            : "Masukkan email akun terdaftar untuk memproses pemulihan akses portal Anda."}
-                </CardDescription>
-              </div>
+                        ? "Masuk menggunakan email Gmail terdaftar atau tombol Google di bawah."
+                        : "Masukkan alamat Gmail terdaftar untuk menerima tautan pemulihan sandi."}
+              </CardDescription>
             </CardHeader>
 
-            <CardContent className="space-y-5">
+            <CardContent className="space-y-4 px-6 pb-7 sm:px-8">
               {serverError && (
                 <Alert variant="destructive" role="alert">
-                  <AlertCircle className="size-4" />
-                  <AlertTitle>Autentikasi Memerlukan Perhatian</AlertTitle>
+                  <AlertCircle className="size-4" aria-hidden="true" />
+                  <AlertTitle>Tidak Dapat Memproses</AlertTitle>
                   <AlertDescription>{serverError}</AlertDescription>
                 </Alert>
               )}
 
-              {oauthNotice && (
+              {oauthSetupNotice && (
                 <Alert className="border-primary/30 bg-primary/5">
-                  <MailPlus className="size-4 text-primary" aria-hidden="true" />
+                  <AlertCircle className="size-4 text-primary" aria-hidden="true" />
                   <AlertTitle className="text-foreground">
-                    Google OAuth Belum Aktif di Supabase Dashboard
+                    Google OAuth Memerlukan Aktivasi Supabase Provider
                   </AlertTitle>
-                  <AlertDescription className="space-y-2.5 text-xs leading-relaxed text-muted-foreground">
-                    <p>{oauthNotice}</p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setGeneratedIdentity(
-                          generateGmailTestIdentity(gmailPrefix)
-                        );
-                        switchMode("generate-gmail");
-                      }}
-                      className="min-h-9 rounded-lg border border-primary/30 bg-card font-bold text-primary hover:bg-primary/10"
-                    >
-                      <MailPlus data-icon="inline-start" />
-                      <span>Gunakan Generator Gmail Cepat</span>
-                    </Button>
+                  <AlertDescription className="space-y-1.5 text-xs leading-relaxed text-muted-foreground">
+                    <p>{oauthSetupNotice}</p>
+                    <p className="font-medium text-foreground">
+                      Anda tetap dapat langsung mendaftar atau masuk dengan alamat Gmail Anda pada formulir di atas.
+                    </p>
                   </AlertDescription>
                 </Alert>
               )}
 
               {forgotNotice && (
                 <Alert role="status">
-                  <CheckCircle2 className="size-4 text-success" />
+                  <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
                   <AlertTitle>Permintaan Diproses</AlertTitle>
                   <AlertDescription>{forgotNotice}</AlertDescription>
                 </Alert>
@@ -741,13 +660,13 @@ export function LoginPage() {
 
               {mfaChallenge ? (
                 <div className="space-y-4">
-                  <div className="flex items-center gap-3 rounded-xl border border-border/80 bg-muted/40 p-3.5">
+                  <div className="flex items-center gap-3 rounded-xl border border-border/80 bg-muted/45 p-3.5">
                     <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
                       <UserCheck className="size-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground">
-                        Kredensial Terverifikasi (Langkah 1/2)
+                        Kredensial Terverifikasi (Langkah 1 dari 2)
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
                         {mfaChallenge.email || "Peserta Sahabat CPNS"}
@@ -757,144 +676,406 @@ export function LoginPage() {
 
                   <TotpVerifyForm
                     factorId={mfaChallenge.factorId}
-                    submitLabel="Verifikasi & Masuk Portal"
+                    submitLabel="Verifikasi & Masuk"
                     secondaryLabel="Ganti Akun Lain"
                     onSecondaryAction={handleCancelMfaChallenge}
                     onVerified={completeAuthAndNavigate}
                     autoFocus
                   />
                 </div>
-              ) : generatedMfaSetup ? (
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-success/40 bg-success/10 p-3.5 space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                      <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
-                      <span>Akun Gmail Terdaftar ({generatedMfaSetup.identity.fullName})</span>
-                    </div>
-                    <CopyableValueRow
-                      label="Email Gmail Login"
-                      value={generatedMfaSetup.identity.email}
-                      copyAriaLabel="Salin alamat Gmail akun"
-                      mono={false}
-                    />
-                    <CopyableValueRow
-                      label="Kata Sandi Akun"
-                      value={generatedMfaSetup.identity.password}
-                      copyAriaLabel="Salin kata sandi akun Gmail"
-                    />
-                  </div>
-
-                  <AuthenticatorQrSetupCard
-                    enrollment={generatedMfaSetup.enrollment}
-                    userEmail={generatedMfaSetup.identity.email}
-                    submitLabel="Aktifkan 2FA & Masuk Portal"
-                    secondaryLabel="Lewati Dulu & Masuk Portal"
-                    onVerified={completeAuthAndNavigate}
-                    onCancel={() =>
-                      completeAuthAndNavigate(generatedMfaSetup.authRes)
-                    }
-                  />
-                </div>
-              ) : mode === "generate-gmail" ? (
+              ) : postRegisterMfa ? (
+                <AuthenticatorQrSetupCard
+                  enrollment={postRegisterMfa.enrollment}
+                  userEmail={postRegisterMfa.email}
+                  submitLabel="Aktifkan 2FA & Masuk Portal"
+                  secondaryLabel="Lewati & Masuk Portal"
+                  onVerified={completeAuthAndNavigate}
+                  onCancel={() => completeAuthAndNavigate(postRegisterMfa.authRes)}
+                />
+              ) : (
                 <form
                   noValidate
                   method="POST"
                   aria-labelledby={headingId}
-                  onSubmit={handleGenerateAndRegisterGmail}
+                  onSubmit={handleFormSubmit}
                   className="space-y-4"
                 >
+                  {mode === "register" && (
+                    <>
+                      {/* Phone number pill matching reference */}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="register-phone" className="text-sm font-semibold">
+                          Nomor HP / WhatsApp
+                        </Label>
+                        <div className="relative flex items-center">
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3 inline-flex items-center gap-1.5 text-sm font-semibold text-foreground select-none"
+                          >
+                            <span className="inline-flex h-4 w-5 flex-col overflow-hidden rounded-[2px] border border-border/60">
+                              <span className="h-1/2 w-full bg-red-600" />
+                              <span className="h-1/2 w-full bg-white" />
+                            </span>
+                            <span>+62</span>
+                          </span>
+                          <Input
+                            ref={phoneRef}
+                            id="register-phone"
+                            name="phoneNumber"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel-national"
+                            enterKeyHint="next"
+                            placeholder="812 3456 7890"
+                            disabled={isBusy}
+                            value={phoneNumber}
+                            onChange={(e) =>
+                              handleFieldChange(
+                                "phoneNumber",
+                                e.target.value,
+                                setPhoneNumber
+                              )
+                            }
+                            onBlur={(e) =>
+                              handleFieldBlur("phoneNumber", e.target.value)
+                            }
+                            aria-invalid={
+                              fieldErrors.phoneNumber ? "true" : "false"
+                            }
+                            aria-describedby={
+                              fieldErrors.phoneNumber
+                                ? "register-phone-error"
+                                : undefined
+                            }
+                            className="auth-input min-h-12 rounded-xl border-transparent bg-muted/65 pl-[4.75rem] pr-3.5 focus-visible:border-primary focus-visible:bg-card"
+                          />
+                        </div>
+                        {fieldErrors.phoneNumber && (
+                          <p
+                            id="register-phone-error"
+                            className="flex items-center gap-1.5 text-xs font-medium text-destructive"
+                          >
+                            <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span>{fieldErrors.phoneNumber}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 2-column Full Name & Username matching reference */}
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="register-fullname" className="text-sm font-semibold">
+                            Nama Lengkap{" "}
+                            <span aria-hidden="true" className="text-destructive">
+                              *
+                            </span>
+                          </Label>
+                          <Input
+                            ref={fullNameRef}
+                            id="register-fullname"
+                            name="fullName"
+                            type="text"
+                            autoComplete="name"
+                            enterKeyHint="next"
+                            placeholder="Nadia Putri"
+                            required
+                            disabled={isBusy}
+                            value={fullName}
+                            onChange={(e) =>
+                              handleFieldChange("fullName", e.target.value, setFullName)
+                            }
+                            onBlur={(e) =>
+                              handleFieldBlur("fullName", e.target.value)
+                            }
+                            aria-invalid={fieldErrors.fullName ? "true" : "false"}
+                            aria-describedby={
+                              fieldErrors.fullName ? "register-fullname-error" : undefined
+                            }
+                            className="auth-input min-h-12 rounded-xl border-transparent bg-muted/65 px-3.5 focus-visible:border-primary focus-visible:bg-card"
+                          />
+                          {fieldErrors.fullName && (
+                            <p
+                              id="register-fullname-error"
+                              className="flex items-center gap-1.5 text-xs font-medium text-destructive"
+                            >
+                              <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                              <span>{fieldErrors.fullName}</span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label htmlFor="register-username" className="text-sm font-semibold">
+                            Username
+                          </Label>
+                          <div className="relative flex items-center">
+                            <Input
+                              ref={usernameRef}
+                              id="register-username"
+                              name="username"
+                              type="text"
+                              autoComplete="nickname"
+                              spellCheck={false}
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              enterKeyHint="next"
+                              placeholder="nadiaputri"
+                              disabled={isBusy}
+                              value={username}
+                              onChange={(e) =>
+                                handleFieldChange(
+                                  "username",
+                                  e.target.value,
+                                  setUsername
+                                )
+                              }
+                              onBlur={(e) =>
+                                handleFieldBlur("username", e.target.value)
+                              }
+                              aria-invalid={
+                                fieldErrors.username ? "true" : "false"
+                              }
+                              aria-describedby={
+                                fieldErrors.username
+                                  ? "register-username-error"
+                                  : undefined
+                              }
+                              className="auth-input min-h-12 rounded-xl border-transparent bg-muted/65 pl-3.5 pr-9 focus-visible:border-primary focus-visible:bg-card"
+                            />
+                            {usernameOk && !fieldErrors.username && (
+                              <Check
+                                className="pointer-events-none absolute right-3 size-4 text-success"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          {fieldErrors.username && (
+                            <p
+                              id="register-username-error"
+                              className="flex items-center gap-1.5 text-xs font-medium text-destructive"
+                            >
+                              <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                              <span>{fieldErrors.username}</span>
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* Email (Gmail) */}
                   <div className="space-y-1.5">
                     <Label
-                      htmlFor="gen-gmail-prefix"
+                      htmlFor={mode === "register" ? "register-email" : "login-email"}
                       className="text-sm font-semibold"
                     >
-                      Prefix Username Gmail (Opsional)
+                      Alamat Email (Gmail){" "}
+                      <span aria-hidden="true" className="text-destructive">
+                        *
+                      </span>
                     </Label>
-                    <p className="text-xs text-muted-foreground">
-                      Kosongkan untuk membuat nama &amp; alamat acak otomatis, atau ketik awalan khusus.
-                    </p>
-                    <div className="flex items-center gap-2">
+                    <div className="relative flex items-center">
                       <Input
-                        id="gen-gmail-prefix"
-                        name="gmailPrefix"
-                        type="text"
-                        autoComplete="off"
+                        ref={emailRef}
+                        id={mode === "register" ? "register-email" : "login-email"}
+                        name="email"
+                        type="email"
+                        inputMode="email"
+                        autoComplete={mode === "register" ? "email" : "username"}
                         spellCheck={false}
                         autoCapitalize="none"
                         autoCorrect="off"
-                        placeholder="misal: raka.cpns"
+                        enterKeyHint={mode === "forgot" ? "done" : "next"}
+                        placeholder="nama@gmail.com"
+                        required
                         disabled={isBusy}
-                        value={gmailPrefix}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setGmailPrefix(nextVal);
-                          setGeneratedIdentity(
-                            generateGmailTestIdentity(nextVal)
-                          );
-                        }}
-                        className="auth-input min-h-11 flex-1 rounded-xl px-3.5"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={isBusy}
-                        onClick={() =>
-                          setGeneratedIdentity(
-                            generateGmailTestIdentity(gmailPrefix)
-                          )
+                        value={email}
+                        onChange={(e) =>
+                          handleFieldChange("email", e.target.value, setEmail)
                         }
-                        className="min-h-11 shrink-0 rounded-xl px-3 font-semibold"
+                        onBlur={(e) => handleFieldBlur("email", e.target.value)}
+                        aria-invalid={fieldErrors.email ? "true" : "false"}
+                        aria-describedby={
+                          fieldErrors.email ? "auth-email-error" : undefined
+                        }
+                        className="auth-input min-h-12 rounded-xl border-transparent bg-muted/65 pl-3.5 pr-10 focus-visible:border-primary focus-visible:bg-card"
+                      />
+                      {mode === "register" && emailOk && !fieldErrors.email && (
+                        <Check
+                          className="pointer-events-none absolute right-3 size-4 text-success"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    {fieldErrors.email && (
+                      <p
+                        id="auth-email-error"
+                        className="flex items-center gap-1.5 text-xs font-medium text-destructive"
                       >
-                        <RefreshCw data-icon="inline-start" />
-                        <span>Acak Baru</span>
-                      </Button>
-                    </div>
+                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{fieldErrors.email}</span>
+                      </p>
+                    )}
                   </div>
 
-                  <div className="rounded-xl border border-border/80 bg-muted/35 p-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-foreground">
-                        Kredensial Gmail Siap Pakai
-                      </span>
-                      <Badge variant="outline" className="text-[11px]">
-                        {generatedIdentity.fullName}
-                      </Badge>
-                    </div>
-                    <CopyableValueRow
-                      label="Alamat Gmail"
-                      value={generatedIdentity.email}
-                      copyAriaLabel="Salin alamat Gmail yang di-generate"
-                      mono={false}
-                    />
-                    <CopyableValueRow
-                      label="Kata Sandi Otomatis (12 Karakter)"
-                      value={generatedIdentity.password}
-                      copyAriaLabel="Salin kata sandi Gmail yang di-generate"
-                    />
-                  </div>
+                  {/* Password */}
+                  {mode !== "forgot" && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label
+                          htmlFor={
+                            mode === "register"
+                              ? "register-password"
+                              : "login-password"
+                          }
+                          className="text-sm font-semibold"
+                        >
+                          Kata Sandi{" "}
+                          <span aria-hidden="true" className="text-destructive">
+                            *
+                          </span>
+                        </Label>
+                        {mode === "login" && (
+                          <button
+                            type="button"
+                            onClick={() => switchMode("forgot")}
+                            className="text-xs font-semibold text-primary hover:underline"
+                          >
+                            Lupa kata sandi?
+                          </button>
+                        )}
+                      </div>
 
-                  <div className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-card p-3">
-                    <input
-                      id={gmailCheckboxId}
-                      type="checkbox"
-                      checked={setupTotpAfterGenerate}
-                      onChange={(e) =>
-                        setSetupTotpAfterGenerate(e.target.checked)
-                      }
-                      className="mt-0.5 size-4 shrink-0 rounded border-border accent-primary"
-                    />
-                    <label
-                      htmlFor={gmailCheckboxId}
-                      className="cursor-pointer text-xs leading-relaxed text-foreground"
-                    >
-                      <span className="font-bold">
-                        Sekaligus siapkan Authenticator App (2FA QR Code)
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">
-                        Tampilkan QR Code &amp; kunci rahasia agar Anda dapat menautkan Google Authenticator / Authy setelah akun terbuat.
-                      </span>
-                    </label>
-                  </div>
+                      {mode === "register" && (
+                        <p
+                          id="register-password-rules"
+                          className="text-xs leading-relaxed text-muted-foreground"
+                        >
+                          <span className={pwChecks.length ? "font-semibold text-foreground" : ""}>
+                            Minimal 8 karakter, maks. 64 karakter.
+                          </span>{" "}
+                          <span className={pwChecks.upper ? "font-semibold text-foreground" : ""}>
+                            Huruf besar,
+                          </span>{" "}
+                          <span className={pwChecks.lower ? "font-semibold text-foreground" : ""}>
+                            huruf kecil,
+                          </span>{" "}
+                          <span className={pwChecks.number ? "font-semibold text-foreground" : ""}>
+                            angka,
+                          </span>{" "}
+                          dan{" "}
+                          <span className={pwChecks.symbol ? "font-semibold text-foreground" : ""}>
+                            simbol.
+                          </span>
+                        </p>
+                      )}
+
+                      <div className="relative flex items-center">
+                        <Input
+                          ref={passwordRef}
+                          id={
+                            mode === "register"
+                              ? "register-password"
+                              : "login-password"
+                          }
+                          name="password"
+                          type={showPassword ? "text" : "password"}
+                          autoComplete={
+                            mode === "register"
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          minLength={mode === "register" ? 8 : undefined}
+                          maxLength={mode === "register" ? 64 : undefined}
+                          pattern={
+                            mode === "register"
+                              ? "(?=.*\\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[\\W_]).{8,64}"
+                              : undefined
+                          }
+                          enterKeyHint="done"
+                          placeholder={
+                            mode === "register"
+                              ? "Buat kata sandi kuat"
+                              : "Masukkan kata sandi"
+                          }
+                          required
+                          disabled={isBusy}
+                          value={password}
+                          onChange={(e) =>
+                            handleFieldChange(
+                              "password",
+                              e.target.value,
+                              setPassword
+                            )
+                          }
+                          onBlur={(e) =>
+                            handleFieldBlur("password", e.target.value)
+                          }
+                          aria-invalid={fieldErrors.password ? "true" : "false"}
+                          aria-describedby={
+                            [
+                              mode === "register" ? "register-password-rules" : "",
+                              fieldErrors.password ? "auth-password-error" : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" ") || undefined
+                          }
+                          className="auth-input min-h-12 rounded-xl border-transparent bg-muted/65 pl-3.5 pr-12 focus-visible:border-primary focus-visible:bg-card"
+                        />
+                        <button
+                          type="button"
+                          aria-pressed={showPassword}
+                          aria-label={
+                            showPassword
+                              ? "Sembunyikan kata sandi"
+                              : "Tampilkan kata sandi"
+                          }
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          className="absolute right-1.5 inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="size-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="size-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+
+                      {fieldErrors.password && (
+                        <p
+                          id="auth-password-error"
+                          className="flex items-center gap-1.5 text-xs font-medium text-destructive"
+                        >
+                          <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span>{fieldErrors.password}</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {mode === "register" && (
+                    <div className="flex items-start gap-2.5 pt-0.5">
+                      <input
+                        id={totpOptInId}
+                        type="checkbox"
+                        checked={setupTotpAfterRegister}
+                        onChange={(e) =>
+                          setSetupTotpAfterRegister(e.target.checked)
+                        }
+                        className="mt-0.5 size-4 shrink-0 rounded border-border accent-primary"
+                      />
+                      <label
+                        htmlFor={totpOptInId}
+                        className="cursor-pointer text-xs leading-relaxed text-muted-foreground"
+                      >
+                        Aktifkan{" "}
+                        <span className="font-semibold text-foreground">
+                          Authenticator App (2FA QR Code)
+                        </span>{" "}
+                        langsung setelah mendaftar
+                      </label>
+                    </div>
+                  )}
 
                   <Button
                     type="submit"
@@ -904,268 +1085,61 @@ export function LoginPage() {
                     {isSubmitting ? (
                       <>
                         <Spinner />
-                        <span>Mendaftarkan Akun Gmail...</span>
+                        <span>Memproses...</span>
+                      </>
+                    ) : mode === "register" ? (
+                      <span>Lanjutkan</span>
+                    ) : mode === "login" ? (
+                      <>
+                        <Lock data-icon="inline-start" />
+                        <span>Masuk</span>
                       </>
                     ) : (
                       <>
-                        <MailPlus data-icon="inline-start" />
-                        <span>
-                          {setupTotpAfterGenerate
-                            ? "Buat Gmail & Siapkan Authenticator"
-                            : "Buat Gmail & Masuk Portal"}
-                        </span>
+                        <KeyRound data-icon="inline-start" />
+                        <span>Kirim Tautan Pemulihan</span>
                       </>
                     )}
                   </Button>
-                </form>
-              ) : (
-                <form
-                  noValidate
-                  method="POST"
-                  aria-labelledby={headingId}
-                  onSubmit={handleFormSubmit}
-                  className="space-y-4"
-                >
-                {mode === "register" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="register-fullname" className="text-sm font-semibold">
-                      Nama Lengkap <span aria-hidden="true" className="text-destructive">*</span>
-                    </Label>
-                    <Input
-                      ref={fullNameRef}
-                      id="register-fullname"
-                      name="fullName"
-                      type="text"
-                      autoComplete="name"
-                      enterKeyHint="next"
-                      placeholder="Contoh: Siti Rahmawati"
-                      required
-                      disabled={isBusy}
-                      value={fullName}
-                      onChange={(e) =>
-                        handleFieldChange("fullName", e.target.value, setFullName)
-                      }
-                      onBlur={(e) =>
-                        handleFieldBlur("fullName", e.target.value)
-                      }
-                      aria-invalid={fieldErrors.fullName ? "true" : "false"}
-                      aria-describedby={
-                        fieldErrors.fullName ? "register-fullname-error" : undefined
-                      }
-                      className="auth-input min-h-12 rounded-xl px-3.5"
-                    />
-                    {fieldErrors.fullName && (
-                      <p
-                        id="register-fullname-error"
-                        className="flex items-center gap-1.5 text-xs font-medium text-destructive"
-                      >
-                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>{fieldErrors.fullName}</span>
-                      </p>
-                    )}
-                  </div>
-                )}
 
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor={mode === "register" ? "register-email" : "login-email"}
-                    className="text-sm font-semibold"
-                  >
-                    Alamat Email <span aria-hidden="true" className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    ref={emailRef}
-                    id={mode === "register" ? "register-email" : "login-email"}
-                    name="email"
-                    type="email"
-                    inputMode="email"
-                    autoComplete="username"
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    enterKeyHint={mode === "forgot" ? "done" : "next"}
-                    placeholder="nama@domain.id"
-                    required
-                    disabled={isBusy}
-                    value={email}
-                    onChange={(e) =>
-                      handleFieldChange("email", e.target.value, setEmail)
-                    }
-                    onBlur={(e) => handleFieldBlur("email", e.target.value)}
-                    aria-invalid={fieldErrors.email ? "true" : "false"}
-                    aria-describedby={
-                      fieldErrors.email ? "auth-email-error" : undefined
-                    }
-                    className="auth-input min-h-12 rounded-xl px-3.5"
-                  />
-                  {fieldErrors.email && (
-                    <p
-                      id="auth-email-error"
-                      className="flex items-center gap-1.5 text-xs font-medium text-destructive"
+                  {mode === "forgot" ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => switchMode("login")}
+                      className="min-h-11 w-full rounded-xl font-semibold"
                     >
-                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>{fieldErrors.email}</span>
-                    </p>
-                  )}
-                </div>
-
-                {mode !== "forgot" && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label
-                        htmlFor={
-                          mode === "register"
-                            ? "register-password"
-                            : "login-password"
-                        }
-                        className="text-sm font-semibold"
-                      >
-                        Kata Sandi <span aria-hidden="true" className="text-destructive">*</span>
-                      </Label>
-                      {mode === "login" && (
-                        <button
-                          type="button"
-                          onClick={() => switchMode("forgot")}
-                          className="text-xs font-semibold text-primary hover:underline"
-                        >
-                          Lupa kata sandi?
-                        </button>
-                      )}
-                    </div>
-
-                    {mode === "register" && (
-                      <p
-                        id="register-password-hint"
-                        className="text-xs text-muted-foreground"
-                      >
-                        Minimal 8 karakter. Anda bebas menempel (paste) kata sandi dari pengelola sandi.
-                      </p>
-                    )}
-
-                    <div className="relative flex items-center">
-                      <Input
-                        ref={passwordRef}
-                        id={
-                          mode === "register"
-                            ? "register-password"
-                            : "login-password"
-                        }
-                        name="password"
-                        type={showPassword ? "text" : "password"}
-                        autoComplete={
-                          mode === "register"
-                            ? "new-password"
-                            : "current-password"
-                        }
-                        minLength={mode === "register" ? 8 : undefined}
-                        enterKeyHint="done"
-                        placeholder={
-                          mode === "register"
-                            ? "Minimal 8 karakter"
-                            : "Masukkan kata sandi"
-                        }
-                        required
-                        disabled={isBusy}
-                        value={password}
-                        onChange={(e) =>
-                          handleFieldChange("password", e.target.value, setPassword)
-                        }
-                        onBlur={(e) =>
-                          handleFieldBlur("password", e.target.value)
-                        }
-                        aria-invalid={fieldErrors.password ? "true" : "false"}
-                        aria-describedby={
-                          [
-                            mode === "register" ? "register-password-hint" : "",
-                            fieldErrors.password ? "auth-password-error" : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" ") || undefined
-                        }
-                        className="auth-input min-h-12 rounded-xl pr-12 pl-3.5"
-                      />
+                      <ArrowLeft data-icon="inline-start" />
+                      <span>Kembali ke Halaman Masuk</span>
+                    </Button>
+                  ) : (
+                    <p className="text-center text-sm text-muted-foreground">
+                      {mode === "register"
+                        ? "Sudah punya akun? "
+                        : "Belum punya akun? "}
                       <button
                         type="button"
-                        aria-pressed={showPassword}
-                        aria-label={
-                          showPassword
-                            ? "Sembunyikan kata sandi"
-                            : "Tampilkan kata sandi"
+                        onClick={() =>
+                          switchMode(mode === "register" ? "login" : "register")
                         }
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute right-1.5 inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        className="font-bold text-primary hover:underline"
                       >
-                        {showPassword ? (
-                          <EyeOff className="size-4" aria-hidden="true" />
-                        ) : (
-                          <Eye className="size-4" aria-hidden="true" />
-                        )}
+                        {mode === "register" ? "Masuk" : "Daftar dengan Gmail"}
                       </button>
-                    </div>
-
-                    {fieldErrors.password && (
-                      <p
-                        id="auth-password-error"
-                        className="flex items-center gap-1.5 text-xs font-medium text-destructive"
-                      >
-                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>{fieldErrors.password}</span>
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                <Button
-                  type="submit"
-                  disabled={isBusy}
-                  className="min-h-12 w-full rounded-xl text-sm font-bold shadow-sm"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Spinner />
-                      <span>Memproses...</span>
-                    </>
-                  ) : mode === "login" ? (
-                    <>
-                      <Lock data-icon="inline-start" />
-                      <span>Masuk ke Portal</span>
-                    </>
-                  ) : mode === "register" ? (
-                    <>
-                      <Sparkles data-icon="inline-start" />
-                      <span>Buat Akun &amp; Masuk Portal</span>
-                    </>
-                  ) : (
-                    <>
-                      <KeyRound data-icon="inline-start" />
-                      <span>Kirim Tautan Pemulihan</span>
-                    </>
+                    </p>
                   )}
-                </Button>
-
-                {mode === "forgot" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => switchMode("login")}
-                    className="min-h-11 w-full rounded-xl font-semibold"
-                  >
-                    <ArrowLeft data-icon="inline-start" />
-                    <span>Kembali ke Halaman Masuk</span>
-                  </Button>
-                )}
-              </form>
+                </form>
               )}
 
-              {!mfaChallenge && !generatedMfaSetup && mode !== "forgot" && (
+              {!mfaChallenge && !postRegisterMfa && mode !== "forgot" && (
                 <>
                   <div className="relative py-1">
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t border-border" />
                     </div>
-                    <div className="relative flex justify-center text-xs uppercase">
-                      <span className="bg-card px-2.5 font-semibold tracking-wider text-muted-foreground">
-                        atau masuk cepat
+                    <div className="relative flex justify-center text-xs">
+                      <span className="bg-card px-3 font-medium text-muted-foreground">
+                        Atau
                       </span>
                     </div>
                   </div>
@@ -1175,7 +1149,7 @@ export function LoginPage() {
                     variant="outline"
                     disabled={isBusy}
                     onClick={handleGoogleOAuth}
-                    className="min-h-11 w-full rounded-xl border-border bg-card font-bold hover:bg-muted/60"
+                    className="min-h-12 w-full rounded-xl border-border bg-card text-sm font-bold text-foreground shadow-2xs hover:bg-muted/50"
                   >
                     {isGoogleLoading ? (
                       <>
@@ -1185,62 +1159,31 @@ export function LoginPage() {
                     ) : (
                       <>
                         <GoogleLogoMark />
-                        <span>Lanjutkan dengan Google (Gmail OAuth)</span>
+                        <span>
+                          {mode === "register"
+                            ? "Daftar dengan Google"
+                            : "Masuk dengan Google"}
+                        </span>
                       </>
                     )}
                   </Button>
-
-                  <div className="rounded-xl border border-border/80 bg-muted/40 p-3.5 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-bold text-foreground">
-                          Akun Demo Siap Pakai (Raka Pratama)
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Akses 1 klik untuk mencoba Tryout CAT, Drilling 3.052 soal, dan Analisa 3x SKB.
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="shrink-0 text-[10px]">
-                        1-Klik
-                      </Badge>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={isBusy}
-                      onClick={handleDemoLogin}
-                      className="min-h-11 w-full rounded-xl border border-border bg-card font-bold hover:bg-accent"
-                    >
-                      {isDemoLoading ? (
-                        <>
-                          <Spinner />
-                          <span>Menyiapkan Akun Demo...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Masuk Cepat dengan Akun Demo</span>
-                          <ArrowRight data-icon="inline-end" />
-                        </>
-                      )}
-                    </Button>
-                  </div>
                 </>
               )}
 
-              <p className="text-center text-xs leading-relaxed text-muted-foreground">
-                Dengan masuk ke portal, Anda menyetujui{" "}
-                <a
-                  href={resolvePublicUrl("terms.html")}
-                  className="font-semibold text-primary hover:underline"
-                >
-                  Ketentuan Layanan
-                </a>{" "}
-                dan{" "}
+              <p className="pt-1 text-center text-xs leading-relaxed text-muted-foreground">
+                Dengan mendaftar atau masuk, Anda menyetujui{" "}
                 <a
                   href={resolvePublicUrl("privacy.html")}
                   className="font-semibold text-primary hover:underline"
                 >
                   Kebijakan Privasi
+                </a>{" "}
+                dan{" "}
+                <a
+                  href={resolvePublicUrl("terms.html")}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  Ketentuan Layanan
                 </a>{" "}
                 Sahabat CPNS.
               </p>
@@ -1255,10 +1198,11 @@ export function LoginPage() {
               Terintegrasi Cloud Supabase · CAT BKN 2026
             </Badge>
             <h1 className="text-3xl font-extrabold tracking-tight text-balance sm:text-4xl">
-              Persiapan Terstruktur Menuju <span className="text-primary">NIP 2026</span>
+              Persiapan Terstruktur Menuju{" "}
+              <span className="text-primary">NIP 2026</span>
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
-              Setiap sesi Tryout CAT 110 soal, progres Drilling per submateri, dan kalibrasi jalur Anda tersimpan otomatis di akun Anda secara aman.
+              Setiap sesi Tryout CAT 110 soal, progres Drilling per submateri, dan kalibrasi jalur Anda tersimpan otomatis di akun Anda dengan perlindungan Authenticator 2FA.
             </p>
           </div>
 
@@ -1297,16 +1241,11 @@ export function LoginPage() {
               <div className="mb-2 inline-flex size-9 items-center justify-center rounded-xl bg-accent text-primary">
                 <ShieldCheck className="size-4" aria-hidden="true" />
               </div>
-              <h2 className="text-sm font-bold">Keamanan Kunci Anti-Cheat</h2>
+              <h2 className="text-sm font-bold">Keamanan 2FA Authenticator</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Kunci jawaban dan bobot TKP dinilai di server, lalu terbuka lengkap pada halaman Pembahasan.
+                Lindungi akun dengan kode OTP 6 digit dari Google Authenticator atau Authy.
               </p>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <Link to="/login" onClick={() => switchMode("register")} className="hidden" />
-            <span>Butuh bantuan? Akun Demo selalu siap dicoba tanpa registrasi.</span>
           </div>
         </aside>
       </main>

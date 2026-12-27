@@ -38,7 +38,6 @@ export interface ApiErrorResponse {
 export type AuthActionType =
   | 'login'
   | 'register'
-  | 'demo'
   | 'logout'
   | 'forgot'
   | 'oauthGoogleUrl'
@@ -78,6 +77,8 @@ export interface AuthLoginRequest {
 export interface AuthRegisterRequest {
   action: 'register';
   fullName: string;
+  username?: string;
+  phoneNumber?: string;
   email: string;
   password: string;
   educationLevel?: EducationLevel;

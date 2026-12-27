@@ -157,6 +157,20 @@ export interface ServiceDeps {
 
 const registerAuthSchema = z.object({
   fullName: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter').max(120),
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username minimal 3 karakter')
+    .max(40, 'Username maksimal 40 karakter')
+    .regex(/^[a-zA-Z0-9._]+$/, 'Username hanya boleh berisi huruf, angka, titik, atau underscore')
+    .optional()
+    .or(z.literal('')),
+  phoneNumber: z
+    .string()
+    .trim()
+    .max(24, 'Nomor HP maksimal 24 karakter')
+    .optional()
+    .or(z.literal('')),
   email: z.string().trim().email('Masukkan alamat email yang valid').max(180),
   password: z
     .string()
@@ -822,6 +836,8 @@ export async function registerAuthService(
   try {
     const res = await repo.registerAuthAccount({
       fullName: parsed.data.fullName,
+      username: parsed.data.username ? parsed.data.username.toLowerCase() : undefined,
+      phoneNumber: parsed.data.phoneNumber || undefined,
       email: parsed.data.email.toLowerCase(),
       password: parsed.data.password,
       educationLevel: parsed.data.educationLevel,
@@ -941,32 +957,6 @@ export async function loginAuthService(
     }
     throw err;
   }
-}
-
-export async function loginDemoAuthService(
-  deps?: ServiceDeps
-): Promise<{ response: AuthSuccessResponse; tokens: ServiceAuthResultMeta }> {
-  const { repo } = await resolveDeps(deps);
-  const res = await repo.loginDemoAccount();
-  const appliedRegulation =
-    (await repo.getRegulationByTrack(res.user.selectedTrack)) ??
-    (await repo.getRegulationByTrack('UMUM'));
-  if (!appliedRegulation) {
-    throw new DomainApiError(500, 'INTERNAL_ERROR', 'Regulasi jalur tidak tersedia');
-  }
-  return {
-    response: {
-      authenticated: true,
-      mfaRequired: false,
-      aal: res.aal,
-      user: res.user,
-      appliedRegulation,
-    },
-    tokens: {
-      accessToken: res.accessToken,
-      refreshToken: res.refreshToken,
-    },
-  };
 }
 
 export async function getGoogleOAuthUrlService(

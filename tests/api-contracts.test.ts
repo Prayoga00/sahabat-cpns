@@ -44,7 +44,6 @@ import {
 } from '../src/app/lib/api-client.js';
 import {
   fetchCurrentSession,
-  loginDemoAccount,
   loginWithEmail,
   logoutPortal,
   registerAccount,
@@ -62,7 +61,6 @@ import {
 } from '../src/data/seed-data.js';
 import { generateTotpCode, verifyTotpCode } from '../api/_lib/totp.js';
 import {
-  generateGmailTestIdentity,
   generateTotpBrowser,
   verifyTotpBrowser,
 } from '../src/app/lib/totp-browser.js';
@@ -1023,18 +1021,31 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
     });
     expect(submitA.status).toBe(200);
 
-    // 6. Demo user (User B) TIDAK boleh mengakses hasil User A -> 403 FORBIDDEN
-    const loginDemo = await runHttp(profileTrackHandler, {
+    // 6. Demo login endpoint dinonaktifkan (400); User B terdaftar TIDAK boleh mengakses hasil User A -> 403 FORBIDDEN
+    const demoDisabled = await runHttp(profileTrackHandler, {
       method: 'POST',
       body: { action: 'demo' },
     });
-    expect(loginDemo.status).toBe(200);
+    expect(demoDisabled.status).toBe(400);
+
+    const regB = await runHttp(profileTrackHandler, {
+      method: 'POST',
+      body: {
+        action: 'register',
+        fullName: 'Peserta Lain',
+        username: 'pesertalain',
+        phoneNumber: '+6281234567890',
+        email: 'peserta.b@gmail.com',
+        password: 'PasswordKuatB2026!',
+      },
+    });
+    expect(regB.status).toBe(201);
 
     const stealAnalytics = await runHttp(analyticsHandler, {
       method: 'GET',
       url: `/api/analytics/${attemptAId}`,
       query: { attemptId: attemptAId, filter: 'ALL' },
-      cookie: loginDemo.cookiePair,
+      cookie: regB.cookiePair,
     });
     expect(stealAnalytics.status).toBe(403);
 
@@ -1062,7 +1073,7 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
     expect(out.setCookie).toContain('Max-Age=0');
   });
 
-  it('Fallback lokal Auth Client mengisolasi akun baru vs Akun Demo tanpa tabrakan storage', async () => {
+  it('Fallback lokal Auth Client mengisolasi akun Gmail A vs akun B tanpa tabrakan storage', async () => {
     const prevWindow = (globalThis as { window?: unknown }).window;
     const prevFetch = globalThis.fetch;
     const store = new Map<string, string>();
@@ -1089,24 +1100,33 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
       const s0 = await fetchCurrentSession();
       expect(s0.authenticated).toBe(false);
 
-      const reg = await registerAccount({
-        fullName: 'Peserta Baru',
-        email: 'peserta.baru@cpns.id',
+      const regA = await registerAccount({
+        fullName: 'Peserta Satu',
+        username: 'pesertasatu',
+        phoneNumber: '+6281234567890',
+        email: 'peserta.satu@gmail.com',
         password: 'PasswordAman2026!',
       });
-      expect(reg.user.fullName).toBe('Peserta Baru');
-      const newAttempts = await listAttempts();
-      expect(newAttempts).toHaveLength(0);
+      expect(regA.user.fullName).toBe('Peserta Satu');
+      expect(regA.user.username).toBe('pesertasatu');
+      expect(regA.user.phoneNumber).toBe('+6281234567890');
+      const attemptsA = await listAttempts();
+      expect(attemptsA).toHaveLength(0);
 
       await logoutPortal();
       await expect(
-        loginWithEmail({ email: 'peserta.baru@cpns.id', password: 'wrong' })
+        loginWithEmail({ email: 'peserta.satu@gmail.com', password: 'wrong' })
       ).rejects.toThrow();
 
-      const demo = await loginDemoAccount();
-      expect(demo.user.id).toBe(DEMO_USER_ID);
-      const demoAttempts = await listAttempts();
-      expect(demoAttempts.length).toBeGreaterThanOrEqual(1);
+      const regB = await registerAccount({
+        fullName: 'Peserta Dua',
+        email: 'peserta.dua@gmail.com',
+        password: 'PasswordDua2026!',
+      });
+      expect(regB.user.id).not.toBe(regA.user.id);
+      const sessB = await fetchCurrentSession();
+      expect(sessB.authenticated).toBe(true);
+      expect(sessB.user?.email).toBe('peserta.dua@gmail.com');
     } finally {
       resetAuthScopeForTests();
       resetApiClientCacheForTests();
@@ -1119,15 +1139,7 @@ describe('Sahabat CPNS 2026 — Domain, Skoring & Kontrak API Lokal', () => {
     }
   });
 
-  it('Generator Gmail cepat dan TOTP RFC 6238 menghasilkan kredensial & OTP sinkron antara Node dan browser', async () => {
-    const custom = generateGmailTestIdentity('Pejuang ASN');
-    expect(custom.email).toMatch(/^pejuang\.?asn\.\d{4}@gmail\.com$|^pejuangasn\.\d{4}@gmail\.com$/);
-    expect(custom.password.length).toBeGreaterThanOrEqual(12);
-
-    const randomGen = generateGmailTestIdentity();
-    expect(randomGen.email).toMatch(/^[a-z]+\.[a-z]+\.cpns\d{4}@gmail\.com$/);
-    expect(randomGen.fullName.split(' ').length).toBeGreaterThanOrEqual(2);
-
+  it('TOTP RFC 6238 menghasilkan OTP 6 digit sinkron antara Node dan browser', async () => {
     const secret = 'JBSWY3DPEHPK3PXP';
     const fixedNow = 1_760_000_000_000;
     const nodeCode = generateTotpCode(secret, fixedNow);

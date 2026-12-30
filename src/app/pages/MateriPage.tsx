@@ -8,6 +8,7 @@ import {
   Clock,
   Flame,
   Lightbulb,
+  Lock,
   RotateCcw,
   Search,
   Sparkles,
@@ -18,6 +19,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { MarkdownContent } from "@/app/components/MarkdownContent";
 import { MathText } from "@/app/components/MathText";
 import { QuestionStimulus } from "@/app/components/QuestionStimulus";
@@ -158,6 +161,8 @@ export function MateriPage() {
     setQuizAnswers((prev) => ({ ...prev, [questionId]: optionKey }));
   };
 
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+
   const quizScoreSummary = useMemo(() => {
     let obtained = 0;
     let maxScore = 0;
@@ -228,6 +233,8 @@ export function MateriPage() {
       </div>
 
       {/* Study Progress Summary Card (Educat-inspired progress header) */}
+      <EntitlementBar onQuickUpgrade={() => setCheckoutOpen(true)} />
+
       <Card className="rounded-2xl shadow-sm">
         <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
@@ -398,6 +405,12 @@ export function MateriPage() {
                               Prioritas 2026
                             </Badge>
                           )}
+                          {material.isLocked && (
+                            <Badge variant="secondary" className="gap-1">
+                              <Lock className="size-3" aria-hidden="true" />
+                              All-Access
+                            </Badge>
+                          )}
                         </div>
                         {isBookmarked && (
                           <BookmarkCheck
@@ -481,6 +494,63 @@ export function MateriPage() {
               </CardHeader>
 
               <CardContent className="pt-5">
+                {selectedEntry.material.isLocked ? (
+                  <div className="flex flex-col gap-4 rounded-2xl border border-primary/25 bg-muted/25 p-5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge>
+                        <Lock data-icon="inline-start" />
+                        Modul TIU Terkunci
+                      </Badge>
+                      <Badge variant="outline" className="bg-card">
+                        Khusus Paket Lengkap All-Access
+                      </Badge>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <h3 className="font-heading text-lg font-extrabold text-foreground">
+                        Buka Seluruh 12 Modul Materi TIU, Cheatsheet &amp; Mini-Quiz
+                      </h3>
+                      <p className="text-sm leading-relaxed text-muted-foreground">
+                        Judul bab materi TIU dapat ditelusuri gratis, sedangkan isi
+                        materi terstruktur, cheatsheet trik cepat hitung &amp;
+                        silogisme, serta mini-quiz per topik terbuka permanen dengan{" "}
+                        <strong className="text-foreground">
+                          Paket Lengkap All-Access (Rp 99.000)
+                        </strong>
+                        .
+                      </p>
+                    </div>
+
+                    <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
+                      <div className="rounded-xl border bg-card p-3">
+                        <strong className="text-foreground">Ringkasan Konsep</strong>
+                        <p className="mt-1">Konsep Verbal, Numerik &amp; Figural</p>
+                      </div>
+                      <div className="rounded-xl border bg-card p-3">
+                        <strong className="text-foreground">Cheatsheet Cepat</strong>
+                        <p className="mt-1">Trik eliminasi 54,5 detik per soal</p>
+                      </div>
+                      <div className="rounded-xl border bg-card p-3">
+                        <strong className="text-foreground">Mini-Quiz TIU</strong>
+                        <p className="mt-1">Latihan terfokus + pembahasan instan</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2.5 pt-1">
+                      <Button
+                        type="button"
+                        className="font-bold"
+                        onClick={() => setCheckoutOpen(true)}
+                      >
+                        <Sparkles data-icon="inline-start" />
+                        Upgrade All-Access · Rp 99.000
+                      </Button>
+                      <Button asChild variant="outline" className="bg-card">
+                        <Link to="/drilling">Coba Preview Drilling TIU</Link>
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
                 <Tabs
                   value={detailTab}
                   onValueChange={(v) =>
@@ -734,6 +804,7 @@ export function MateriPage() {
                     </div>
                   </TabsContent>
                 </Tabs>
+                )}
               </CardContent>
 
               <CardFooter className="flex flex-wrap items-center justify-between gap-3">
@@ -751,6 +822,12 @@ export function MateriPage() {
           )}
         </div>
       )}
+
+      <CheckoutDialog
+        open={checkoutOpen}
+        onOpenChange={setCheckoutOpen}
+        packageCode="ALL_ACCESS"
+      />
     </div>
   );
 }

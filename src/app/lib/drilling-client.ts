@@ -10,7 +10,12 @@ import {
   gradeExamAnswers,
   IDEAL_SEC_PER_QUESTION,
 } from "@api/_lib/scoring";
-import { hasPersistentApi, tryApiFetch } from "@/app/lib/api-client";
+import {
+  consumeLocalDrillingEntitlementIfNeeded,
+  hasPersistentApi,
+  requestApiJson,
+  tryApiFetch,
+} from "@/app/lib/api-client";
 import { getScopedStorageKey } from "@/app/lib/auth-scope";
 import { sanitizeQuestions } from "@/app/lib/exam-helpers";
 import {
@@ -751,10 +756,10 @@ export async function fetchActiveDrillingSession(): Promise<ActiveDrillingSessio
 }
 
 export async function startDrillingSessionAsync(
-  config: DrillingConfig
+  config: DrillingConfig & { preview?: boolean }
 ): Promise<ActiveDrillingSession> {
   if (await hasPersistentApi()) {
-    const remote = await tryApiFetch<ActiveDrillingSession>("/api/drilling", {
+    const remote = await requestApiJson<ActiveDrillingSession>("/api/drilling", {
       method: "POST",
       body: JSON.stringify({ action: "start", ...config }),
     });
@@ -762,7 +767,23 @@ export async function startDrillingSessionAsync(
       return remote;
     }
   }
-  return startDrillingSession(config);
+  const { isPreview } = await consumeLocalDrillingEntitlementIfNeeded(
+    Boolean(config.preview)
+  );
+  const localConfig = isPreview
+    ? {
+        ...config,
+        questionCount: Math.min(Math.max(config.questionCount, 3), 5),
+      }
+    : config;
+  const session = startDrillingSession(localConfig);
+  return isPreview
+    ? {
+        ...session,
+        title: `Preview Drilling (${session.questions.length} Soal)`,
+        isPreview: true,
+      }
+    : session;
 }
 
 export async function syncDrillingDraftAsync(params: {

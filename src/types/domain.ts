@@ -14,6 +14,15 @@ export type TryoutMode = 'MANDIRI' | 'AKBAR';
 
 export type BundleSeriesId = 'BUNDLING_3' | 'BUNDLING_6' | 'BUNDLING_12';
 
+export type PackageBillingCode =
+  | 'SATUAN_1'
+  | 'BUNDLING_3'
+  | 'BUNDLING_6'
+  | 'BUNDLING_12'
+  | 'ALL_ACCESS';
+
+export type TransactionStatus = 'pending' | 'paid' | 'expired' | 'failed';
+
 export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'EXPIRED';
 
 export type EducationLevel = 'SMA_SMK' | 'D3' | 'D4_S1' | 'S2';
@@ -72,6 +81,7 @@ export interface LearningMaterialRecord {
   estimatedReadMinutes: number;
   sortOrder: number;
   isPublished: boolean;
+  isLocked?: boolean;
 }
 
 export interface QuestionOptionRecord {
@@ -106,6 +116,8 @@ export interface ExamPackageRecord {
   mode: TryoutMode;
   bundleId?: BundleSeriesId | null;
   partNumber?: number | null;
+  packageNumber?: number | null;
+  isFree?: boolean;
   totalQuestions: number;
   twkCount: number;
   tiuCount: number;
@@ -117,6 +129,33 @@ export interface ExamPackageRecord {
     questionNumber: number;
     questionId: string;
   }>;
+}
+
+export interface UserEntitlementRecord {
+  userId: string;
+  hasAllAccess: boolean;
+  tryoutQuota: number;
+  drillingQuota: number;
+  hasUnlimitedDrilling: boolean;
+  unlockedPackageIds: string[];
+  updatedAt?: string;
+}
+
+export interface TransactionRecord {
+  id: string;
+  orderId: string;
+  userId: string;
+  packageCode: PackageBillingCode;
+  quotaGranted: number;
+  drillingQuotaGranted: number;
+  grantUnlimitedDrilling: boolean;
+  grantAllAccess: boolean;
+  amount: number;
+  status: TransactionStatus;
+  paymentMethod: string;
+  paymentPayload?: Record<string, unknown>;
+  paidAt: string | null;
+  createdAt: string;
 }
 
 export interface FormationRecord {

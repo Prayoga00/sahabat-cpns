@@ -9,6 +9,26 @@
       "destination": "/api/profile/track"
     },
     {
+      "source": "/api/create-transaction",
+      "destination": "/api/packages?resource=create-transaction"
+    },
+    {
+      "source": "/api/payment-webhook",
+      "destination": "/api/packages?resource=payment-webhook"
+    },
+    {
+      "source": "/api/entitlements",
+      "destination": "/api/packages?resource=entitlements"
+    },
+    {
+      "source": "/api/transactions",
+      "destination": "/api/packages?resource=transactions"
+    },
+    {
+      "source": "/api/unlock-package",
+      "destination": "/api/packages?resource=unlock-package"
+    },
+    {
       "source": "/app/:path*",
       "destination": "/app/index.html"
     }
@@ -21,15 +41,6 @@
   "headers": [
     {
       "source": "/api/formations(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, s-maxage=3600, stale-while-revalidate=86400"
-        }
-      ]
-    },
-    {
-      "source": "/api/materials(.*)",
       "headers": [
         {
           "key": "Cache-Control",

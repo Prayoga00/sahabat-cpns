@@ -17,6 +17,7 @@ import { MateriPage } from "@/app/pages/MateriPage";
 import { OnboardingPage } from "@/app/pages/OnboardingPage";
 import { PaketPage } from "@/app/pages/PaketPage";
 import { TryoutBundlePage } from "@/app/pages/TryoutBundlePage";
+import { TryoutDetailPage } from "@/app/pages/TryoutDetailPage";
 import { TryoutHistoryPage } from "@/app/pages/TryoutHistoryPage";
 import { TryoutPage } from "@/app/pages/TryoutPage";
 import { TryoutPembahasanPage } from "@/app/pages/TryoutPembahasanPage";
@@ -200,6 +201,10 @@ export function App() {
                         element={<TryoutBundlePage />}
                       />
                       <Route path="/tryout/riwayat" element={<TryoutHistoryPage />} />
+                      <Route
+                        path="/tryout/detail/:packageId"
+                        element={<TryoutDetailPage />}
+                      />
                       <Route
                         path="/tryout/hasil/:packageId"
                         element={<TryoutResultPage />}

@@ -20,9 +20,12 @@ import type {
   LearningMaterialRecord,
   LearningTopicRecord,
   OptionKey,
+  PackageBillingCode,
   PinnedFormationRecord,
   QuestionRecord,
   TestCategory,
+  TransactionRecord,
+  UserEntitlementRecord,
   UserProfileRecord,
 } from '../../src/types/domain.js';
 import type {
@@ -244,6 +247,51 @@ export interface AppRepository {
     userId: string,
     limit?: number
   ): Promise<DrillingSessionRefRecord[]>;
+  getUserEntitlement(userId: string): Promise<UserEntitlementRecord>;
+  claimTryoutPackageQuota(
+    userId: string,
+    packageId: string
+  ): Promise<{
+    unlocked: boolean;
+    consumedQuota: boolean;
+    entitlement: UserEntitlementRecord;
+  }>;
+  consumeDrillingQuota(userId: string): Promise<{
+    allowed: boolean;
+    consumedQuota: boolean;
+    entitlement: UserEntitlementRecord;
+  }>;
+  createTransactionRecord(input: {
+    id: string;
+    orderId: string;
+    userId: string;
+    packageCode: PackageBillingCode;
+    quotaGranted: number;
+    drillingQuotaGranted: number;
+    grantUnlimitedDrilling: boolean;
+    grantAllAccess: boolean;
+    amount: number;
+    paymentMethod: string;
+    paymentPayload: Record<string, unknown>;
+  }): Promise<TransactionRecord>;
+  listUserTransactions(userId: string, limit?: number): Promise<TransactionRecord[]>;
+  getTransactionByOrderId(orderId: string): Promise<TransactionRecord | null>;
+  markTransactionPaidAndGrant(
+    orderId: string,
+    paymentPayload?: Record<string, unknown>
+  ): Promise<{
+    transaction: TransactionRecord;
+    entitlement: UserEntitlementRecord;
+    newlyPaid: boolean;
+  }>;
+  updateTransactionStatus(input: {
+    orderId: string;
+    status: 'failed' | 'expired';
+    paymentPayload?: Record<string, unknown>;
+  }): Promise<{
+    transaction: TransactionRecord;
+    entitlement: UserEntitlementRecord;
+  }>;
 }
 
 export function buildUpdatedPinnedList(
@@ -374,6 +422,9 @@ export class LocalSeedRepository implements AppRepository {
   private readonly drillingSessions = new Map<string, StoredDrillingSession>();
   private readonly formations = new Map<string, FormationRecord>();
   private readonly pinnedByUser = new Map<string, PinnedFormationRecord[]>();
+  private readonly entitlementsByUser = new Map<string, UserEntitlementRecord>();
+  private readonly transactionsById = new Map<string, TransactionRecord>();
+  private readonly orderIdToTxId = new Map<string, string>();
 
   private hashPassword(password: string): string {
     const salt = randomBytes(16).toString('hex');
@@ -396,6 +447,15 @@ export class LocalSeedRepository implements AppRepository {
       this.users.set(copy.id, copy);
       this.emailToUserId.set(copy.email.toLowerCase(), copy.id);
       this.passwordHashesByUserId.set(copy.id, this.hashPassword('SahabatCPNS2026!'));
+      this.entitlementsByUser.set(copy.id, {
+        userId: copy.id,
+        hasAllAccess: false,
+        tryoutQuota: 0,
+        drillingQuota: 12,
+        hasUnlimitedDrilling: false,
+        unlockedPackageIds: [],
+        updatedAt: new Date().toISOString(),
+      });
     }
     for (const q of ALL_SEED_QUESTIONS) this.questionsById.set(q.id, q);
     for (const p of SEED_PACKAGES) this.packagesById.set(p.id, p);
@@ -1048,6 +1108,188 @@ export class LocalSeedRepository implements AppRepository {
         avgSecPerQuestion: s.gradedSummary!.avgSecPerQuestion,
       }));
   }
+
+  private ensureLocalEntitlement(userId: string): UserEntitlementRecord {
+    const existing = this.entitlementsByUser.get(userId);
+    if (existing) {
+      return {
+        ...existing,
+        unlockedPackageIds: existing.unlockedPackageIds.slice(),
+      };
+    }
+    const created: UserEntitlementRecord = {
+      userId,
+      hasAllAccess: false,
+      tryoutQuota: 0,
+      drillingQuota: 0,
+      hasUnlimitedDrilling: false,
+      unlockedPackageIds: [],
+      updatedAt: new Date().toISOString(),
+    };
+    this.entitlementsByUser.set(userId, created);
+    return {
+      ...created,
+      unlockedPackageIds: [],
+    };
+  }
+
+  async getUserEntitlement(userId: string): Promise<UserEntitlementRecord> {
+    return this.ensureLocalEntitlement(userId);
+  }
+
+  async claimTryoutPackageQuota(userId: string, packageId: string) {
+    const ent = this.ensureLocalEntitlement(userId);
+    if (ent.hasAllAccess || ent.unlockedPackageIds.includes(packageId)) {
+      return { unlocked: true, consumedQuota: false, entitlement: ent };
+    }
+    if (ent.tryoutQuota <= 0) {
+      return { unlocked: false, consumedQuota: false, entitlement: ent };
+    }
+    const next: UserEntitlementRecord = {
+      ...ent,
+      tryoutQuota: ent.tryoutQuota - 1,
+      unlockedPackageIds: [...ent.unlockedPackageIds, packageId],
+      updatedAt: new Date().toISOString(),
+    };
+    this.entitlementsByUser.set(userId, next);
+    return {
+      unlocked: true,
+      consumedQuota: true,
+      entitlement: { ...next, unlockedPackageIds: next.unlockedPackageIds.slice() },
+    };
+  }
+
+  async consumeDrillingQuota(userId: string) {
+    const ent = this.ensureLocalEntitlement(userId);
+    if (ent.hasAllAccess || ent.hasUnlimitedDrilling) {
+      return { allowed: true, consumedQuota: false, entitlement: ent };
+    }
+    if (ent.drillingQuota <= 0) {
+      return { allowed: false, consumedQuota: false, entitlement: ent };
+    }
+    const next: UserEntitlementRecord = {
+      ...ent,
+      drillingQuota: ent.drillingQuota - 1,
+      updatedAt: new Date().toISOString(),
+    };
+    this.entitlementsByUser.set(userId, next);
+    return {
+      allowed: true,
+      consumedQuota: true,
+      entitlement: { ...next, unlockedPackageIds: next.unlockedPackageIds.slice() },
+    };
+  }
+
+  async createTransactionRecord(input: {
+    id: string;
+    orderId: string;
+    userId: string;
+    packageCode: PackageBillingCode;
+    quotaGranted: number;
+    drillingQuotaGranted: number;
+    grantUnlimitedDrilling: boolean;
+    grantAllAccess: boolean;
+    amount: number;
+    paymentMethod: string;
+    paymentPayload: Record<string, unknown>;
+  }): Promise<TransactionRecord> {
+    const tx: TransactionRecord = {
+      id: input.id,
+      orderId: input.orderId,
+      userId: input.userId,
+      packageCode: input.packageCode,
+      quotaGranted: input.quotaGranted,
+      drillingQuotaGranted: input.drillingQuotaGranted,
+      grantUnlimitedDrilling: input.grantUnlimitedDrilling,
+      grantAllAccess: input.grantAllAccess,
+      amount: input.amount,
+      status: 'pending',
+      paymentMethod: input.paymentMethod,
+      paymentPayload: input.paymentPayload,
+      paidAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.transactionsById.set(tx.id, tx);
+    this.orderIdToTxId.set(tx.orderId, tx.id);
+    return { ...tx };
+  }
+
+  async listUserTransactions(userId: string, limit = 20): Promise<TransactionRecord[]> {
+    return Array.from(this.transactionsById.values())
+      .filter((t) => t.userId === userId)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, limit)
+      .map((t) => ({ ...t }));
+  }
+
+  async getTransactionByOrderId(orderId: string): Promise<TransactionRecord | null> {
+    const id = this.orderIdToTxId.get(orderId);
+    if (!id) return null;
+    const found = this.transactionsById.get(id);
+    return found ? { ...found } : null;
+  }
+
+  async markTransactionPaidAndGrant(
+    orderId: string,
+    paymentPayload: Record<string, unknown> = {}
+  ) {
+    const id = this.orderIdToTxId.get(orderId);
+    const tx = id ? this.transactionsById.get(id) : undefined;
+    if (!tx) throw new Error('TRANSACTION_NOT_FOUND');
+
+    const currentEnt = this.ensureLocalEntitlement(tx.userId);
+    if (tx.status !== 'pending') {
+      return { transaction: { ...tx }, entitlement: currentEnt, newlyPaid: false };
+    }
+
+    tx.status = 'paid';
+    tx.paidAt = new Date().toISOString();
+    tx.paymentPayload = {
+      ...(tx.paymentPayload ?? {}),
+      ...paymentPayload,
+    };
+    const nextEnt: UserEntitlementRecord = {
+      ...currentEnt,
+      hasAllAccess: currentEnt.hasAllAccess || tx.grantAllAccess,
+      tryoutQuota: currentEnt.tryoutQuota + tx.quotaGranted,
+      drillingQuota: currentEnt.drillingQuota + tx.drillingQuotaGranted,
+      hasUnlimitedDrilling:
+        currentEnt.hasUnlimitedDrilling ||
+        tx.grantUnlimitedDrilling ||
+        tx.grantAllAccess,
+      updatedAt: new Date().toISOString(),
+    };
+    this.entitlementsByUser.set(tx.userId, nextEnt);
+    return {
+      transaction: { ...tx },
+      entitlement: {
+        ...nextEnt,
+        unlockedPackageIds: nextEnt.unlockedPackageIds.slice(),
+      },
+      newlyPaid: true,
+    };
+  }
+
+  async updateTransactionStatus(input: {
+    orderId: string;
+    status: 'failed' | 'expired';
+    paymentPayload?: Record<string, unknown>;
+  }) {
+    const id = this.orderIdToTxId.get(input.orderId);
+    const tx = id ? this.transactionsById.get(id) : undefined;
+    if (!tx) throw new Error('TRANSACTION_NOT_FOUND');
+    if (tx.status === 'pending') {
+      tx.status = input.status;
+      tx.paymentPayload = {
+        ...(tx.paymentPayload ?? {}),
+        ...(input.paymentPayload ?? {}),
+      };
+    }
+    return {
+      transaction: { ...tx },
+      entitlement: this.ensureLocalEntitlement(tx.userId),
+    };
+  }
 }
 
 export class PrismaAppRepository implements AppRepository {
@@ -1334,6 +1576,8 @@ export class PrismaAppRepository implements AppRepository {
       mode: pkg.mode,
       bundleId: (pkg.bundleId as ExamPackageRecord['bundleId']) ?? undefined,
       partNumber: pkg.partNumber ?? undefined,
+      packageNumber: pkg.packageNumber ?? pkg.partNumber ?? undefined,
+      isFree: pkg.isFree || pkg.code === 'SKD-2026-PART-01',
       totalQuestions: pkg.totalQuestions,
       twkCount: pkg.twkCount,
       tiuCount: pkg.tiuCount,
@@ -1372,6 +1616,8 @@ export class PrismaAppRepository implements AppRepository {
       mode: pkg.mode,
       bundleId: (pkg.bundleId as ExamPackageRecord['bundleId']) ?? undefined,
       partNumber: pkg.partNumber ?? undefined,
+      packageNumber: pkg.packageNumber ?? pkg.partNumber ?? undefined,
+      isFree: pkg.isFree || pkg.code === 'SKD-2026-PART-01',
       totalQuestions: pkg.totalQuestions,
       twkCount: pkg.twkCount,
       tiuCount: pkg.tiuCount,
@@ -2099,6 +2345,278 @@ export class PrismaAppRepository implements AppRepository {
       answeredCount: a.answeredCount,
       totalTimeSpentSec: a.totalTimeSpentSec,
     };
+  }
+
+  private mapPrismaEntitlement(row: {
+    userId: string;
+    hasAllAccess: boolean;
+    tryoutQuota: number;
+    drillingQuota: number;
+    hasUnlimitedDrilling: boolean;
+    unlockedPackageIds: string[];
+    updatedAt: Date;
+  }): UserEntitlementRecord {
+    return {
+      userId: row.userId,
+      hasAllAccess: row.hasAllAccess,
+      tryoutQuota: row.tryoutQuota,
+      drillingQuota: row.drillingQuota,
+      hasUnlimitedDrilling: row.hasUnlimitedDrilling,
+      unlockedPackageIds: Array.isArray(row.unlockedPackageIds)
+        ? row.unlockedPackageIds.slice()
+        : [],
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapPrismaTransaction(row: {
+    id: string;
+    orderId: string;
+    userId: string;
+    packageCode: string;
+    quotaGranted: number;
+    drillingQuotaGranted: number;
+    grantUnlimitedDrilling: boolean;
+    grantAllAccess: boolean;
+    amount: number;
+    status: string;
+    paymentMethod: string;
+    paymentPayload: unknown;
+    paidAt: Date | null;
+    createdAt: Date;
+  }): TransactionRecord {
+    return {
+      id: row.id,
+      orderId: row.orderId,
+      userId: row.userId,
+      packageCode: row.packageCode as PackageBillingCode,
+      quotaGranted: row.quotaGranted,
+      drillingQuotaGranted: row.drillingQuotaGranted,
+      grantUnlimitedDrilling: row.grantUnlimitedDrilling,
+      grantAllAccess: row.grantAllAccess,
+      amount: row.amount,
+      status: row.status as TransactionRecord['status'],
+      paymentMethod: row.paymentMethod,
+      paymentPayload: (row.paymentPayload as Record<string, unknown>) ?? {},
+      paidAt: row.paidAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async getUserEntitlement(userId: string): Promise<UserEntitlementRecord> {
+    const row = await this.prisma.userEntitlement.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+    });
+    return this.mapPrismaEntitlement(row);
+  }
+
+  async claimTryoutPackageQuota(userId: string, packageId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const ent = await tx.userEntitlement.upsert({
+        where: { userId },
+        create: { userId },
+        update: {},
+      });
+      if (ent.hasAllAccess || ent.unlockedPackageIds.includes(packageId)) {
+        return {
+          unlocked: true,
+          consumedQuota: false,
+          entitlement: this.mapPrismaEntitlement(ent),
+        };
+      }
+      if (ent.tryoutQuota <= 0) {
+        return {
+          unlocked: false,
+          consumedQuota: false,
+          entitlement: this.mapPrismaEntitlement(ent),
+        };
+      }
+      const res = await tx.userEntitlement.updateMany({
+        where: { userId, tryoutQuota: { gt: 0 } },
+        data: {
+          tryoutQuota: { decrement: 1 },
+          unlockedPackageIds: { push: packageId },
+        },
+      });
+      const latest = await tx.userEntitlement.findUniqueOrThrow({ where: { userId } });
+      return {
+        unlocked: res.count > 0 || latest.unlockedPackageIds.includes(packageId),
+        consumedQuota: res.count > 0,
+        entitlement: this.mapPrismaEntitlement(latest),
+      };
+    });
+  }
+
+  async consumeDrillingQuota(userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const ent = await tx.userEntitlement.upsert({
+        where: { userId },
+        create: { userId },
+        update: {},
+      });
+      if (ent.hasAllAccess || ent.hasUnlimitedDrilling) {
+        return {
+          allowed: true,
+          consumedQuota: false,
+          entitlement: this.mapPrismaEntitlement(ent),
+        };
+      }
+      if (ent.drillingQuota <= 0) {
+        return {
+          allowed: false,
+          consumedQuota: false,
+          entitlement: this.mapPrismaEntitlement(ent),
+        };
+      }
+      const res = await tx.userEntitlement.updateMany({
+        where: { userId, drillingQuota: { gt: 0 } },
+        data: { drillingQuota: { decrement: 1 } },
+      });
+      const latest = await tx.userEntitlement.findUniqueOrThrow({ where: { userId } });
+      return {
+        allowed: res.count > 0,
+        consumedQuota: res.count > 0,
+        entitlement: this.mapPrismaEntitlement(latest),
+      };
+    });
+  }
+
+  async createTransactionRecord(input: {
+    id: string;
+    orderId: string;
+    userId: string;
+    packageCode: PackageBillingCode;
+    quotaGranted: number;
+    drillingQuotaGranted: number;
+    grantUnlimitedDrilling: boolean;
+    grantAllAccess: boolean;
+    amount: number;
+    paymentMethod: string;
+    paymentPayload: Record<string, unknown>;
+  }): Promise<TransactionRecord> {
+    const row = await this.prisma.transaction.create({
+      data: {
+        id: input.id,
+        orderId: input.orderId,
+        userId: input.userId,
+        packageCode: input.packageCode,
+        quotaGranted: input.quotaGranted,
+        drillingQuotaGranted: input.drillingQuotaGranted,
+        grantUnlimitedDrilling: input.grantUnlimitedDrilling,
+        grantAllAccess: input.grantAllAccess,
+        amount: input.amount,
+        status: 'pending',
+        paymentMethod: input.paymentMethod,
+        paymentPayload: input.paymentPayload as object,
+      },
+    });
+    return this.mapPrismaTransaction(row);
+  }
+
+  async listUserTransactions(userId: string, limit = 20): Promise<TransactionRecord[]> {
+    const rows = await this.prisma.transaction.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    return rows.map((r) => this.mapPrismaTransaction(r));
+  }
+
+  async getTransactionByOrderId(orderId: string): Promise<TransactionRecord | null> {
+    const row = await this.prisma.transaction.findUnique({ where: { orderId } });
+    return row ? this.mapPrismaTransaction(row) : null;
+  }
+
+  async markTransactionPaidAndGrant(
+    orderId: string,
+    paymentPayload: Record<string, unknown> = {}
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findUnique({ where: { orderId } });
+      if (!existing) throw new Error('TRANSACTION_NOT_FOUND');
+
+      const transitioned = await tx.transaction.updateMany({
+        where: { id: existing.id, status: 'pending' },
+        data: {
+          status: 'paid',
+          paidAt: new Date(),
+          paymentPayload: {
+            ...((existing.paymentPayload as Record<string, unknown>) ?? {}),
+            ...paymentPayload,
+          } as object,
+        },
+      });
+
+      const currentEnt = await tx.userEntitlement.upsert({
+        where: { userId: existing.userId },
+        create: { userId: existing.userId },
+        update: {},
+      });
+
+      const nextEnt =
+        transitioned.count > 0
+          ? await tx.userEntitlement.update({
+              where: { userId: existing.userId },
+              data: {
+                hasAllAccess: currentEnt.hasAllAccess || existing.grantAllAccess,
+                tryoutQuota: { increment: existing.quotaGranted },
+                drillingQuota: { increment: existing.drillingQuotaGranted },
+                hasUnlimitedDrilling:
+                  currentEnt.hasUnlimitedDrilling ||
+                  existing.grantUnlimitedDrilling ||
+                  existing.grantAllAccess,
+              },
+            })
+          : currentEnt;
+
+      const latestTx = await tx.transaction.findUniqueOrThrow({ where: { id: existing.id } });
+      return {
+        transaction: this.mapPrismaTransaction(latestTx),
+        entitlement: this.mapPrismaEntitlement(nextEnt),
+        newlyPaid: transitioned.count > 0,
+      };
+    });
+  }
+
+  async updateTransactionStatus(input: {
+    orderId: string;
+    status: 'failed' | 'expired';
+    paymentPayload?: Record<string, unknown>;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findUnique({
+        where: { orderId: input.orderId },
+      });
+      if (!existing) throw new Error('TRANSACTION_NOT_FOUND');
+
+      if (existing.status === 'pending') {
+        await tx.transaction.updateMany({
+          where: { id: existing.id, status: 'pending' },
+          data: {
+            status: input.status,
+            paymentPayload: {
+              ...((existing.paymentPayload as Record<string, unknown>) ?? {}),
+              ...(input.paymentPayload ?? {}),
+            } as object,
+          },
+        });
+      }
+
+      const [latestTx, ent] = await Promise.all([
+        tx.transaction.findUniqueOrThrow({ where: { id: existing.id } }),
+        tx.userEntitlement.upsert({
+          where: { userId: existing.userId },
+          create: { userId: existing.userId },
+          update: {},
+        }),
+      ]);
+      return {
+        transaction: this.mapPrismaTransaction(latestTx),
+        entitlement: this.mapPrismaEntitlement(ent),
+      };
+    });
   }
 }
 

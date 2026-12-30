@@ -11,12 +11,14 @@ import {
   ChevronUp,
   Clock,
   LayoutGrid,
+  Lock,
   Sparkles,
   Target,
   XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { CheckoutDialog } from "@/app/components/CheckoutDialog";
 import { MarkdownContent } from "@/app/components/MarkdownContent";
 import { MathText } from "@/app/components/MathText";
 import { QuestionStimulus } from "@/app/components/QuestionStimulus";
@@ -76,6 +78,7 @@ export function TryoutPembahasanPage() {
     useState<number>(1);
   const [questionVisible, setQuestionVisible] = useState<boolean>(true);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState<boolean>(false);
+  const [allAccessOpen, setAllAccessOpen] = useState<boolean>(false);
 
   const allAnswers = useMemo(
     () =>
@@ -147,6 +150,82 @@ export function TryoutPembahasanPage() {
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [activeIdxInFiltered, filteredQuestions, mobilePaletteOpen]);
+
+  if (!isLoading && analytics?.reviewLocked) {
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <Button asChild variant="outline" className="bg-card">
+            <Link
+              to={`/tryout/hasil/${analytics.attempt.packageId}/${analytics.attempt.id}`}
+            >
+              <ArrowLeft data-icon="inline-start" />
+              Kembali ke Ringkasan Nilai
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="bg-card">
+            <Link to={`/analisa/${analytics.attempt.id}`}>
+              <BarChart3 data-icon="inline-start" />
+              Analisis Hasil Belajar
+            </Link>
+          </Button>
+        </div>
+
+        <Card className="overflow-hidden rounded-2xl border-primary/25 shadow-sm">
+          <CardHeader className="hero-welcome-surface border-b pb-4">
+            <div className="flex items-center gap-2">
+              <Badge>
+                <Lock data-icon="inline-start" />
+                Pembahasan Terkunci
+              </Badge>
+              <Badge variant="outline" className="bg-card font-mono tabular-nums">
+                Skor {analytics.attempt.totalScore} / 550
+              </Badge>
+            </div>
+            <CardTitle className="mt-1 font-heading text-xl font-extrabold">
+              Buka Pembahasan {analytics.attempt.packageTitle}
+            </CardTitle>
+            <CardDescription className="text-sm">
+              Kunci jawaban dan pembahasan 110 soal tersedia apabila paket Try
+              Out terkait sudah dibuka atau akun Anda mengaktifkan Paket
+              Lengkap All-Access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 pt-5 text-sm text-muted-foreground">
+            <p>
+              Anda tetap dapat meninjau rincian nilai TWK ({analytics.attempt.scoreTwk}),
+              TIU ({analytics.attempt.scoreTiu}), dan TKP ({analytics.attempt.scoreTkp})
+              secara gratis di halaman ringkasan nilai.
+            </p>
+          </CardContent>
+          <CardFooter className="flex flex-wrap gap-2.5 border-t bg-muted/25 p-5">
+            <Button asChild className="font-bold">
+              <Link to={`/tryout/detail/${analytics.attempt.packageId}`}>
+                <BookOpen data-icon="inline-start" />
+                Buka Pembahasan Paket TO Terkait
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="bg-card font-semibold"
+              onClick={() => setAllAccessOpen(true)}
+            >
+              <Sparkles data-icon="inline-start" />
+              Ambil All-Access · Rp 99rb
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <CheckoutDialog
+          open={allAccessOpen}
+          onOpenChange={setAllAccessOpen}
+          packageCode="ALL_ACCESS"
+          targetPackageId={analytics.attempt.packageId}
+        />
+      </div>
+    );
+  }
 
   if (isLoading || !analytics || !activeItem) {
     return (

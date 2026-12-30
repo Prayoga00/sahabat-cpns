@@ -1368,6 +1368,165 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ data: data ?? [] });
     }
 
+    if (action === "getUserEntitlement") {
+      const userId = String(payload.userId ?? "").trim();
+      if (!userId) return jsonResponse({ error: "userId required" }, 400);
+      const { data: existing, error: selErr } = await supabase
+        .from("user_entitlements")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (selErr) throw selErr;
+      if (existing) return jsonResponse({ data: existing });
+
+      const { data: created, error: insErr } = await supabase
+        .from("user_entitlements")
+        .upsert({ user_id: userId }, { onConflict: "user_id" })
+        .select("*")
+        .single();
+      if (insErr) throw insErr;
+      return jsonResponse({ data: created });
+    }
+
+    if (action === "claimTryoutPackageQuota") {
+      const userId = String(payload.userId ?? "").trim();
+      const packageId = String(payload.packageId ?? "").trim();
+      if (!userId || !packageId) {
+        return jsonResponse({ error: "userId and packageId required" }, 400);
+      }
+      const { data, error } = await supabase.rpc("claim_tryout_package_quota", {
+        p_user_id: userId,
+        p_package_id: packageId,
+      });
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      return jsonResponse({ data: row ?? null });
+    }
+
+    if (action === "consumeDrillingQuota") {
+      const userId = String(payload.userId ?? "").trim();
+      if (!userId) return jsonResponse({ error: "userId required" }, 400);
+      const { data, error } = await supabase.rpc("consume_drilling_quota", {
+        p_user_id: userId,
+      });
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      return jsonResponse({ data: row ?? null });
+    }
+
+    if (action === "createTransactionRecord") {
+      const { data, error } = await supabase
+        .from("transactions")
+        .insert({
+          id: String(payload.id),
+          order_id: String(payload.orderId),
+          user_id: String(payload.userId),
+          package_code: String(payload.packageCode),
+          quota_granted: Number(payload.quotaGranted ?? 0),
+          drilling_quota_granted: Number(payload.drillingQuotaGranted ?? 0),
+          grant_unlimited_drilling: Boolean(payload.grantUnlimitedDrilling),
+          grant_all_access: Boolean(payload.grantAllAccess),
+          amount: Number(payload.amount ?? 0),
+          status: "pending",
+          payment_method: String(payload.paymentMethod ?? "qris_static_sim"),
+          payment_payload:
+            (payload.paymentPayload as Record<string, unknown>) ?? {},
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "listUserTransactions") {
+      const userId = String(payload.userId ?? "").trim();
+      const limit = Math.min(Math.max(Number(payload.limit ?? 20), 1), 100);
+      const { data, error } = await supabase
+        .from("transactions")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return jsonResponse({ data: data ?? [] });
+    }
+
+    if (action === "getTransactionByOrderId") {
+      const orderId = String(payload.orderId ?? "").trim();
+      const { data, error } = await supabase
+        .from("transactions")
+        .select("*")
+        .eq("order_id", orderId)
+        .maybeSingle();
+      if (error) throw error;
+      return jsonResponse({ data });
+    }
+
+    if (action === "markTransactionPaidAndGrant") {
+      const orderId = String(payload.orderId ?? "").trim();
+      const paymentPayload =
+        (payload.paymentPayload as Record<string, unknown>) ?? {};
+      const { data, error } = await supabase.rpc(
+        "mark_transaction_paid_and_grant",
+        {
+          p_order_id: orderId,
+          p_payment_payload: paymentPayload,
+        }
+      );
+      if (error) throw error;
+      const rpcRow = Array.isArray(data) ? data[0] : data;
+      if (!rpcRow) {
+        return jsonResponse({ error: "TRANSACTION_NOT_FOUND" }, 404);
+      }
+      const { data: txRow, error: txErr } = await supabase
+        .from("transactions")
+        .select("*")
+        .eq("order_id", orderId)
+        .single();
+      if (txErr) throw txErr;
+      return jsonResponse({ data: { rpcRow, transaction: txRow } });
+    }
+
+    if (action === "updateTransactionStatus") {
+      const orderId = String(payload.orderId ?? "").trim();
+      const status = String(payload.status ?? "").trim();
+      if (status !== "failed" && status !== "expired") {
+        return jsonResponse({ error: "Invalid status transition" }, 400);
+      }
+      const { data: existing, error: findErr } = await supabase
+        .from("transactions")
+        .select("*")
+        .eq("order_id", orderId)
+        .maybeSingle();
+      if (findErr) throw findErr;
+      if (!existing) {
+        return jsonResponse({ error: "TRANSACTION_NOT_FOUND" }, 404);
+      }
+      let transaction = existing;
+      if (existing.status === "pending") {
+        const mergedPayload = {
+          ...((existing.payment_payload as Record<string, unknown>) ?? {}),
+          ...((payload.paymentPayload as Record<string, unknown>) ?? {}),
+        };
+        const { data: updated, error: updErr } = await supabase
+          .from("transactions")
+          .update({ status, payment_payload: mergedPayload })
+          .eq("id", existing.id)
+          .eq("status", "pending")
+          .select("*")
+          .maybeSingle();
+        if (updErr) throw updErr;
+        if (updated) transaction = updated;
+      }
+      const { data: entRow, error: entErr } = await supabase
+        .from("user_entitlements")
+        .select("*")
+        .eq("user_id", transaction.user_id)
+        .maybeSingle();
+      if (entErr) throw entErr;
+      return jsonResponse({ data: { transaction, entitlement: entRow ?? null } });
+    }
+
     return jsonResponse({ error: `Unknown action: ${action}` }, 400);
   } catch (err) {
     console.error("[sahabat-cpns-api] error:", err);

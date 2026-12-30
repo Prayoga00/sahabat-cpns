@@ -1,4 +1,9 @@
 import {
+  BILLING_BY_CODE,
+  BILLING_CATALOG,
+  buildQrisPayloadString,
+} from "@api/_lib/billing-catalog";
+import {
   buildAnalyticsPayload,
   evaluatePassingGrade,
   gradeExamAnswers,
@@ -30,8 +35,13 @@ import {
 import type {
   AnalyticsResponse,
   AnswerReviewFilter,
+  CreateTransactionRequest,
+  CreateTransactionResponse,
+  EntitlementsResponse,
   FormationsQueryParams,
   FormationsResponse,
+  PaymentWebhookRequest,
+  PaymentWebhookResponse,
   PinFormationRequest,
   PinFormationResponse,
   RegulationsResponse,
@@ -41,6 +51,8 @@ import type {
   SubmitExamResponse,
   SyncAnswerRequest,
   SyncAnswerResponse,
+  UnlockPackageRequest,
+  UnlockPackageResponse,
   UpdateProfileTrackRequest,
   UpdateProfileTrackResponse,
 } from "@/types/api";
@@ -55,10 +67,13 @@ import type {
   LearningMaterialRecord,
   LearningTopicRecord,
   OptionKey,
+  PackageBillingCode,
   PinnedFormationRecord,
   QuestionRecord,
   TestCategory,
+  TransactionRecord,
   TryoutMode,
+  UserEntitlementRecord,
   UserProfileRecord,
 } from "@/types/domain";
 
@@ -154,6 +169,8 @@ interface LocalDbState {
   answersByAttemptId: Record<string, GradedAnswerRecord[]>;
   draftsByAttemptId: Record<string, Record<string, DraftAnswer>>;
   pinnedFormations: PinnedFormationRecord[];
+  entitlement?: UserEntitlementRecord;
+  transactions?: TransactionRecord[];
 }
 
 function resolveOrderedQuestions(
@@ -502,6 +519,130 @@ function saveLocalDb(db: LocalDbState) {
   }
 }
 
+function createDefaultLocalEntitlement(userId: string): UserEntitlementRecord {
+  const isSeedUser = userId === SEED_USERS[0]!.id;
+  return {
+    userId,
+    hasAllAccess: false,
+    tryoutQuota: 0,
+    drillingQuota: isSeedUser ? 12 : 0,
+    hasUnlimitedDrilling: false,
+    unlockedPackageIds: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function getLocalEntitlementFromDb(db: LocalDbState): UserEntitlementRecord {
+  if (!db.entitlement || db.entitlement.userId !== db.user.id) {
+    db.entitlement = createDefaultLocalEntitlement(db.user.id);
+  }
+  return {
+    ...db.entitlement,
+    unlockedPackageIds: db.entitlement.unlockedPackageIds.slice(),
+  };
+}
+
+export function isPackageUnlockedForUser(
+  pkg: Pick<ExamPackageRecord, "id" | "code" | "isFree">,
+  entitlement?: UserEntitlementRecord | null
+): boolean {
+  if (pkg.isFree || pkg.code === "SKD-2026-PART-01") return true;
+  if (!entitlement) return false;
+  return (
+    entitlement.hasAllAccess ||
+    entitlement.unlockedPackageIds.includes(pkg.id)
+  );
+}
+
+export function mapTierToBillingCode(
+  tierId?: string,
+  isAllAccess?: boolean
+): PackageBillingCode {
+  if (isAllAccess) return "ALL_ACCESS";
+  switch (tierId) {
+    case "bundling-3":
+      return "BUNDLING_3";
+    case "bundling-6":
+      return "BUNDLING_6";
+    case "bundling-12":
+      return "BUNDLING_12";
+    case "all-access":
+      return "ALL_ACCESS";
+    case "satuan-1":
+    default:
+      return "SATUAN_1";
+  }
+}
+
+export class ApiClientError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    public readonly code: string,
+    message: string,
+    public readonly details?: unknown
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+  }
+}
+
+export async function requestApiJson<T>(
+  input: string,
+  init?: RequestInit,
+  timeoutMs = 9000
+): Promise<T | null> {
+  if (
+    typeof window !== "undefined" &&
+    window.location?.hostname?.endsWith(".github.io")
+  ) {
+    return null;
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(input, {
+      ...init,
+      credentials: "same-origin",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    window.clearTimeout(timer);
+    return null;
+  }
+  window.clearTimeout(timer);
+
+  if (res.status === 401 && !input.startsWith("/api/auth")) {
+    notifyUnauthorized();
+  }
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    return null;
+  }
+
+  const json = (await res.json()) as
+    | { error?: { code?: string; message?: string; details?: unknown } }
+    | T;
+
+  if (!res.ok) {
+    const errObj =
+      json && typeof json === "object" && "error" in json ? json.error : undefined;
+    throw new ApiClientError(
+      res.status,
+      errObj?.code ?? "INTERNAL_ERROR",
+      errObj?.message ?? `Permintaan gagal (${res.status})`,
+      errObj?.details
+    );
+  }
+
+  return json as T;
+}
+
 export async function tryApiFetch<T>(
   input: string,
   init?: RequestInit,
@@ -672,15 +813,34 @@ export async function fetchMaterials(params?: {
     categoryFilter ? t.category === categoryFilter : true
   );
 
-  const filteredMaterials = sourceMaterials.filter((mat) => {
-    if (categoryFilter && mat.category !== categoryFilter) return false;
-    if (searchTerm) {
-      const hay =
-        `${mat.title} ${mat.summary} ${mat.topicSlug} ${mat.cheatsheetMarkdown}`.toLowerCase();
-      if (!hay.includes(searchTerm)) return false;
-    }
-    return true;
-  });
+  const db = loadLocalDb();
+  const isRemote = await hasPersistentApi();
+  const localHasAllAccess = Boolean(db.entitlement?.hasAllAccess);
+
+  const filteredMaterials = sourceMaterials
+    .filter((mat) => {
+      if (categoryFilter && mat.category !== categoryFilter) return false;
+      if (searchTerm) {
+        const hay =
+          `${mat.title} ${mat.summary} ${mat.topicSlug} ${mat.cheatsheetMarkdown}`.toLowerCase();
+        if (!hay.includes(searchTerm)) return false;
+      }
+      return true;
+    })
+    .map((mat) => {
+      if (!remote && !isRemote && !localHasAllAccess && mat.category === "TIU") {
+        return {
+          ...mat,
+          contentMarkdown: "",
+          cheatsheetMarkdown: "",
+          isLocked: true,
+        };
+      }
+      return {
+        ...mat,
+        isLocked: Boolean(mat.isLocked),
+      };
+    });
 
   return {
     topics: filteredTopics,
@@ -792,7 +952,7 @@ export async function startExam(
   }
 
   const remote = (await hasPersistentApi())
-    ? await tryApiFetch<StartExamResponse>("/api/exam/start", {
+    ? await requestApiJson<StartExamResponse>("/api/exam/start", {
         method: "POST",
         body: JSON.stringify(payload),
       })
@@ -875,6 +1035,33 @@ export async function startExam(
       questions: sanitizeQuestions(orderedQuestions),
       savedAnswers: Object.values(savedMap),
     };
+  }
+
+  const localEnt = getLocalEntitlementFromDb(db);
+  if (!isPackageUnlockedForUser(pkg, localEnt)) {
+    if (payload.consumeQuota && localEnt.tryoutQuota > 0) {
+      localEnt.tryoutQuota -= 1;
+      localEnt.unlockedPackageIds.push(pkg.id);
+      localEnt.updatedAt = new Date().toISOString();
+      db.entitlement = localEnt;
+      saveLocalDb(db);
+    } else {
+      throw new ApiClientError(
+        403,
+        "PAYMENT_REQUIRED",
+        localEnt.tryoutQuota > 0
+          ? `Paket "${pkg.title}" masih terkunci. Pakai 1 kuota Try Out (${localEnt.tryoutQuota} tersedia) atau upgrade All-Access.`
+          : `Paket "${pkg.title}" masih terkunci. Beli Satuan 1 Paket, Bundling, atau Paket Lengkap All-Access untuk membukanya.`,
+        {
+          lockType: "TRYOUT_PACKAGE",
+          packageId: pkg.id,
+          packageCode: pkg.code,
+          packageTitle: pkg.title,
+          tryoutQuota: localEnt.tryoutQuota,
+          canUseQuota: localEnt.tryoutQuota > 0,
+        }
+      );
+    }
   }
 
   const now = new Date();
@@ -1181,7 +1368,7 @@ export async function fetchAnalytics(
         pair !== null
     );
 
-  return buildAnalyticsPayload({
+  const payload = buildAnalyticsPayload({
     attempt,
     examPackage: pkg,
     answers,
@@ -1190,6 +1377,20 @@ export async function fetchAnalytics(
     rankingSnapshots: SEED_RANKING_SNAPSHOTS,
     filter,
   });
+
+  const localEnt = getLocalEntitlementFromDb(db);
+  if (!isPackageUnlockedForUser(pkg, localEnt)) {
+    return {
+      ...payload,
+      answers: [],
+      reviewLocked: true,
+    };
+  }
+
+  return {
+    ...payload,
+    reviewLocked: false,
+  };
 }
 
 export async function fetchFormations(
@@ -1684,5 +1885,249 @@ export function getBundleSeriesLabel(bundleId?: BundleSeriesId | null): string {
   return found?.shortTitle ?? "Tryout SKD 2026";
 }
 
-export { DEFAULT_AKBAR_PACKAGE_ID, DEFAULT_MANDIRI_PACKAGE_ID, SEED_TRYOUT_BUNDLES };
+export async function fetchEntitlements(): Promise<EntitlementsResponse> {
+  if (await hasPersistentApi()) {
+    const remote = await tryApiFetch<EntitlementsResponse>("/api/entitlements");
+    if (remote?.entitlement) {
+      const db = loadLocalDb();
+      db.entitlement = remote.entitlement;
+      db.transactions = remote.transactions;
+      saveLocalDb(db);
+      return remote;
+    }
+  }
+  const db = loadLocalDb();
+  const entitlement = getLocalEntitlementFromDb(db);
+  saveLocalDb(db);
+  return {
+    entitlement,
+    catalog: [...BILLING_CATALOG],
+    transactions: (db.transactions ?? []).slice(),
+  };
+}
+
+export async function unlockTryoutPackage(
+  payload: UnlockPackageRequest
+): Promise<UnlockPackageResponse> {
+  if (await hasPersistentApi()) {
+    const remote = await requestApiJson<UnlockPackageResponse>(
+      "/api/unlock-package",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+    if (remote) {
+      const db = loadLocalDb();
+      db.entitlement = remote.entitlement;
+      saveLocalDb(db);
+      return remote;
+    }
+  }
+
+  const db = loadLocalDb();
+  const pkg = SEED_PACKAGES.find((p) => p.id === payload.packageId);
+  if (!pkg) {
+    throw new ApiClientError(404, "NOT_FOUND", "Paket tryout tidak ditemukan.");
+  }
+  const ent = getLocalEntitlementFromDb(db);
+  if (isPackageUnlockedForUser(pkg, ent)) {
+    return {
+      unlocked: true,
+      consumedQuota: false,
+      packageId: pkg.id,
+      entitlement: ent,
+    };
+  }
+  if (ent.tryoutQuota <= 0) {
+    throw new ApiClientError(
+      403,
+      "PAYMENT_REQUIRED",
+      "Kuota paket Try Out Anda habis. Beli Paket Satuan, Bundling, atau All-Access.",
+      {
+        lockType: "TRYOUT_PACKAGE",
+        packageId: pkg.id,
+        tryoutQuota: 0,
+        canUseQuota: false,
+      }
+    );
+  }
+  ent.tryoutQuota -= 1;
+  ent.unlockedPackageIds.push(pkg.id);
+  ent.updatedAt = new Date().toISOString();
+  db.entitlement = ent;
+  saveLocalDb(db);
+  return {
+    unlocked: true,
+    consumedQuota: true,
+    packageId: pkg.id,
+    entitlement: { ...ent, unlockedPackageIds: ent.unlockedPackageIds.slice() },
+  };
+}
+
+export async function createTransaction(
+  payload: CreateTransactionRequest
+): Promise<CreateTransactionResponse> {
+  if (await hasPersistentApi()) {
+    const remote = await requestApiJson<CreateTransactionResponse>(
+      "/api/create-transaction",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+    if (remote) {
+      return remote;
+    }
+  }
+
+  const spec = BILLING_BY_CODE.get(payload.packageCode);
+  if (!spec) {
+    throw new ApiClientError(404, "NOT_FOUND", "Paket pembayaran tidak ditemukan.");
+  }
+  const orderId = `CPNS-${Date.now().toString(36).toUpperCase()}-${Math.random()
+    .toString(36)
+    .slice(2, 6)
+    .toUpperCase()}`;
+  const qrisPayload = buildQrisPayloadString({ orderId, amount: spec.amount });
+  const QRCodeMod = await import("qrcode");
+  const qrCodeDataUrl = await QRCodeMod.default.toDataURL(qrisPayload, {
+    width: 280,
+    margin: 2,
+  });
+
+  const db = loadLocalDb();
+  const tx: TransactionRecord = {
+    id: `tx-${Date.now()}`,
+    orderId,
+    userId: db.user.id,
+    packageCode: spec.code,
+    quotaGranted: spec.quotaGranted,
+    drillingQuotaGranted: spec.drillingQuotaGranted,
+    grantUnlimitedDrilling: spec.grantUnlimitedDrilling,
+    grantAllAccess: spec.grantAllAccess,
+    amount: spec.amount,
+    status: "pending",
+    paymentMethod: payload.paymentMethod ?? "qris_static_sim",
+    paymentPayload: {
+      packageName: spec.name,
+      shortLabel: spec.shortLabel,
+      targetPackageId: payload.targetPackageId ?? null,
+      qrisPayload,
+    },
+    paidAt: null,
+    createdAt: new Date().toISOString(),
+  };
+  db.transactions = [tx, ...(db.transactions ?? [])];
+  saveLocalDb(db);
+
+  return {
+    transaction: tx,
+    qrisPayload,
+    qrCodeDataUrl,
+    confirmSignature: `local-sim-${orderId}`,
+    simulatedGateway: true,
+    message: `Invoice QRIS ${orderId} siap dibayar (${spec.priceDisplay}).`,
+  };
+}
+
+export async function confirmPaymentWebhook(
+  payload: PaymentWebhookRequest
+): Promise<PaymentWebhookResponse> {
+  if (await hasPersistentApi()) {
+    const remote = await requestApiJson<PaymentWebhookResponse>(
+      "/api/payment-webhook",
+      {
+        method: "POST",
+        headers: payload.signature
+          ? { "x-signature": payload.signature }
+          : undefined,
+        body: JSON.stringify(payload),
+      }
+    );
+    if (remote) {
+      const db = loadLocalDb();
+      db.entitlement = remote.entitlement;
+      db.transactions = [
+        remote.transaction,
+        ...(db.transactions ?? []).filter(
+          (t) => t.orderId !== remote.transaction.orderId
+        ),
+      ];
+      saveLocalDb(db);
+      return remote;
+    }
+  }
+
+  const db = loadLocalDb();
+  const list = db.transactions ?? [];
+  const idx = list.findIndex((t) => t.orderId === payload.orderId);
+  if (idx < 0) {
+    throw new ApiClientError(404, "NOT_FOUND", "Transaksi tidak ditemukan.");
+  }
+  const tx = list[idx]!;
+  const ent = getLocalEntitlementFromDb(db);
+
+  if (payload.status === "paid" && tx.status === "pending") {
+    tx.status = "paid";
+    tx.paidAt = new Date().toISOString();
+    ent.hasAllAccess = ent.hasAllAccess || tx.grantAllAccess;
+    ent.tryoutQuota += tx.quotaGranted;
+    ent.drillingQuota += tx.drillingQuotaGranted;
+    ent.hasUnlimitedDrilling =
+      ent.hasUnlimitedDrilling || tx.grantUnlimitedDrilling || tx.grantAllAccess;
+    ent.updatedAt = new Date().toISOString();
+    list[idx] = tx;
+    db.transactions = list;
+    db.entitlement = ent;
+    saveLocalDb(db);
+    return { transaction: tx, entitlement: ent, newlyPaid: true };
+  }
+
+  if (tx.status === "pending" && payload.status !== "paid") {
+    tx.status = payload.status;
+    list[idx] = tx;
+    db.transactions = list;
+    saveLocalDb(db);
+  }
+  return { transaction: tx, entitlement: ent, newlyPaid: false };
+}
+
+export async function consumeLocalDrillingEntitlementIfNeeded(
+  preview = false
+): Promise<{ isPreview: boolean }> {
+  const db = loadLocalDb();
+  const ent = getLocalEntitlementFromDb(db);
+  if (ent.hasAllAccess || ent.hasUnlimitedDrilling) {
+    return { isPreview: false };
+  }
+  if (preview) {
+    return { isPreview: true };
+  }
+  if (ent.drillingQuota > 0) {
+    ent.drillingQuota -= 1;
+    ent.updatedAt = new Date().toISOString();
+    db.entitlement = ent;
+    saveLocalDb(db);
+    return { isPreview: false };
+  }
+  throw new ApiClientError(
+    403,
+    "PAYMENT_REQUIRED",
+    "Kuota drilling soal Anda habis (0 tersisa). Gunakan Mode Preview Gratis 5 soal atau upgrade paket.",
+    {
+      lockType: "DRILLING",
+      previewAvailable: true,
+      drillingQuota: 0,
+    }
+  );
+}
+
+export {
+  BILLING_BY_CODE,
+  BILLING_CATALOG,
+  DEFAULT_AKBAR_PACKAGE_ID,
+  DEFAULT_MANDIRI_PACKAGE_ID,
+  SEED_TRYOUT_BUNDLES,
+};
 export type { TryoutBundleSeries };

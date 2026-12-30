@@ -9,8 +9,11 @@ import type {
   InstitutionType,
   MasteryStatus,
   OptionKey,
+  PackageBillingCode,
+  TransactionRecord,
   TestCategory,
   TryoutMode,
+  UserEntitlementRecord,
   UserProfileRecord,
 } from './domain.js';
 
@@ -20,6 +23,7 @@ export interface ApiErrorResponse {
       | 'VALIDATION_ERROR'
       | 'UNAUTHORIZED'
       | 'FORBIDDEN'
+      | 'PAYMENT_REQUIRED'
       | 'NOT_FOUND'
       | 'EXAM_EXPIRED'
       | 'ATTEMPT_ALREADY_SUBMITTED'
@@ -176,6 +180,7 @@ export interface SanitizedQuestion {
 export interface StartExamRequest {
   packageId: string;
   userId?: string;
+  consumeQuota?: boolean;
 }
 
 export interface StartExamResponse {
@@ -373,6 +378,76 @@ export interface AnalyticsResponse {
   };
   ranking3x: Formation3xSkbSimulation[];
   answers: AnswerReviewItem[];
+  reviewLocked?: boolean;
+}
+
+// ============================================================================
+// EPIC 6: SISTEM KUOTA PAKET, ALL-ACCESS & TRANSAKSI PEMBAYARAN
+// ============================================================================
+
+export interface BillingCatalogPackage {
+  code: PackageBillingCode;
+  tierId: 'satuan-1' | 'bundling-3' | 'bundling-6' | 'bundling-12' | 'all-access';
+  name: string;
+  shortLabel: string;
+  amount: number;
+  priceDisplay: string;
+  quotaGranted: number;
+  drillingQuotaGranted: number;
+  grantUnlimitedDrilling: boolean;
+  grantAllAccess: boolean;
+  drillingLabel: string;
+  packageCountLabel: string;
+  description: string;
+  targetPath: string;
+}
+
+export interface EntitlementsResponse {
+  entitlement: UserEntitlementRecord;
+  catalog: BillingCatalogPackage[];
+  transactions: TransactionRecord[];
+}
+
+export interface CreateTransactionRequest {
+  packageCode: PackageBillingCode;
+  paymentMethod?: 'qris_static_sim' | 'manual_qris_wa';
+  targetPackageId?: string;
+  userId?: string;
+}
+
+export interface CreateTransactionResponse {
+  transaction: TransactionRecord;
+  qrisPayload: string;
+  qrCodeDataUrl: string;
+  confirmSignature?: string;
+  simulatedGateway: true;
+  message: string;
+}
+
+export interface PaymentWebhookRequest {
+  orderId: string;
+  status: 'paid' | 'failed' | 'expired';
+  signature?: string;
+  paymentMethod?: string;
+  externalReference?: string;
+}
+
+export interface PaymentWebhookResponse {
+  transaction: TransactionRecord;
+  entitlement: UserEntitlementRecord;
+  newlyPaid: boolean;
+}
+
+export interface UnlockPackageRequest {
+  packageId: string;
+  userId?: string;
+}
+
+export interface UnlockPackageResponse {
+  unlocked: boolean;
+  consumedQuota: boolean;
+  packageId: string;
+  entitlement: UserEntitlementRecord;
 }
 
 // ============================================================================

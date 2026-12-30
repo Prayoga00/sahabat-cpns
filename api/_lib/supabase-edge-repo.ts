@@ -15,10 +15,13 @@ import type {
   LearningMaterialRecord,
   LearningTopicRecord,
   OptionKey,
+  PackageBillingCode,
   PinnedFormationRecord,
   QuestionRecord,
   TestCategory,
+  TransactionRecord,
   TryoutMode,
+  UserEntitlementRecord,
   UserProfileRecord,
 } from '../../src/types/domain.js';
 import type {
@@ -278,6 +281,13 @@ export class SupabaseEdgeRepository implements AppRepository {
         p.part_number === null || p.part_number === undefined
           ? undefined
           : Number(p.part_number),
+      packageNumber:
+        p.package_number === null || p.package_number === undefined
+          ? p.part_number === null || p.part_number === undefined
+            ? undefined
+            : Number(p.part_number)
+          : Number(p.package_number),
+      isFree: Boolean(p.is_free ?? String(p.code) === 'SKD-2026-PART-01'),
       totalQuestions: Number(p.total_questions),
       twkCount: Number(p.twk_count),
       tiuCount: Number(p.tiu_count),
@@ -900,5 +910,132 @@ export class SupabaseEdgeRepository implements AppRepository {
         avgSecPerQuestion: summary?.avgSecPerQuestion ?? 0,
       };
     });
+  }
+
+  private mapEdgeEntitlement(row: Row, fallbackUserId = ''): UserEntitlementRecord {
+    return {
+      userId: String(row.user_id ?? row.tx_user_id ?? fallbackUserId),
+      hasAllAccess: Boolean(row.has_all_access),
+      tryoutQuota: Number(row.tryout_quota ?? 0),
+      drillingQuota: Number(row.drilling_quota ?? 0),
+      hasUnlimitedDrilling: Boolean(row.has_unlimited_drilling),
+      unlockedPackageIds: Array.isArray(row.unlocked_package_ids)
+        ? (row.unlocked_package_ids as string[])
+        : [],
+      updatedAt: row.updated_at ? new Date(String(row.updated_at)).toISOString() : undefined,
+    };
+  }
+
+  private mapEdgeTransaction(row: Row): TransactionRecord {
+    return {
+      id: String(row.id),
+      orderId: String(row.order_id),
+      userId: String(row.user_id),
+      packageCode: String(row.package_code) as PackageBillingCode,
+      quotaGranted: Number(row.quota_granted ?? 0),
+      drillingQuotaGranted: Number(row.drilling_quota_granted ?? 0),
+      grantUnlimitedDrilling: Boolean(row.grant_unlimited_drilling),
+      grantAllAccess: Boolean(row.grant_all_access),
+      amount: Number(row.amount ?? 0),
+      status: String(row.status) as TransactionRecord['status'],
+      paymentMethod: String(row.payment_method ?? 'qris_static_sim'),
+      paymentPayload: (row.payment_payload as Record<string, unknown>) ?? {},
+      paidAt: row.paid_at ? new Date(String(row.paid_at)).toISOString() : null,
+      createdAt: row.created_at
+        ? new Date(String(row.created_at)).toISOString()
+        : new Date().toISOString(),
+    };
+  }
+
+  async getUserEntitlement(userId: string): Promise<UserEntitlementRecord> {
+    const row = await this.invoke<Row>('getUserEntitlement', { userId });
+    return this.mapEdgeEntitlement(row, userId);
+  }
+
+  async claimTryoutPackageQuota(userId: string, packageId: string) {
+    const row = await this.invoke<Row>('claimTryoutPackageQuota', {
+      userId,
+      packageId,
+    });
+    return {
+      unlocked: Boolean(row.unlocked),
+      consumedQuota: Boolean(row.consumed_quota),
+      entitlement: this.mapEdgeEntitlement(row, userId),
+    };
+  }
+
+  async consumeDrillingQuota(userId: string) {
+    const row = await this.invoke<Row>('consumeDrillingQuota', { userId });
+    return {
+      allowed: Boolean(row.allowed),
+      consumedQuota: Boolean(row.consumed_quota),
+      entitlement: this.mapEdgeEntitlement(row, userId),
+    };
+  }
+
+  async createTransactionRecord(input: {
+    id: string;
+    orderId: string;
+    userId: string;
+    packageCode: PackageBillingCode;
+    quotaGranted: number;
+    drillingQuotaGranted: number;
+    grantUnlimitedDrilling: boolean;
+    grantAllAccess: boolean;
+    amount: number;
+    paymentMethod: string;
+    paymentPayload: Record<string, unknown>;
+  }): Promise<TransactionRecord> {
+    const row = await this.invoke<Row>('createTransactionRecord', input);
+    return this.mapEdgeTransaction(row);
+  }
+
+  async listUserTransactions(userId: string, limit = 20): Promise<TransactionRecord[]> {
+    const rows = await this.invoke<Row[]>('listUserTransactions', { userId, limit });
+    return rows.map((r) => this.mapEdgeTransaction(r));
+  }
+
+  async getTransactionByOrderId(orderId: string): Promise<TransactionRecord | null> {
+    const row = await this.invoke<Row | null>('getTransactionByOrderId', { orderId });
+    return row ? this.mapEdgeTransaction(row) : null;
+  }
+
+  async markTransactionPaidAndGrant(
+    orderId: string,
+    paymentPayload: Record<string, unknown> = {}
+  ) {
+    const res = await this.invoke<{ rpcRow: Row; transaction: Row }>(
+      'markTransactionPaidAndGrant',
+      { orderId, paymentPayload }
+    );
+    const transaction = this.mapEdgeTransaction(res.transaction);
+    return {
+      transaction,
+      entitlement: this.mapEdgeEntitlement(res.rpcRow, transaction.userId),
+      newlyPaid: Boolean(res.rpcRow.newly_paid),
+    };
+  }
+
+  async updateTransactionStatus(input: {
+    orderId: string;
+    status: 'failed' | 'expired';
+    paymentPayload?: Record<string, unknown>;
+  }) {
+    const res = await this.invoke<{ transaction: Row; entitlement: Row | null }>(
+      'updateTransactionStatus',
+      input
+    );
+    const transaction = this.mapEdgeTransaction(res.transaction);
+    const entitlement = res.entitlement
+      ? this.mapEdgeEntitlement(res.entitlement, transaction.userId)
+      : {
+          userId: transaction.userId,
+          hasAllAccess: false,
+          tryoutQuota: 0,
+          drillingQuota: 0,
+          hasUnlimitedDrilling: false,
+          unlockedPackageIds: [],
+        };
+    return { transaction, entitlement };
   }
 }

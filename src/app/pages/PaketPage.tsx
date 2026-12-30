@@ -1,20 +1,20 @@
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
-  ShieldCheck,
   Sparkles,
-  Target,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import { EntitlementBar } from "@/app/components/EntitlementBar";
 import {
   FLEXIBLE_TRYOUT_TIERS,
   PricingSection,
   type FlexibleTierId,
   type PricingSelectionPayload,
 } from "@/app/components/PricingSection";
+import { mapTierToBillingCode } from "@/app/lib/api-client";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { DEFAULT_MANDIRI_PACKAGE_ID } from "@/data/seed-data";
+import type { PackageBillingCode } from "@/types/domain";
 
 export interface PaketPageProps {
   isAuthenticated?: boolean;
@@ -43,6 +44,8 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
     : "satuan-1";
   const [selectedPlan, setSelectedPlan] =
     useState<PricingSelectionPayload | null>(null);
+  const [checkoutCode, setCheckoutCode] =
+    useState<PackageBillingCode | null>(null);
 
   const navigateOrPromptLogin = (targetPath: string) => {
     if (isAuthenticated) {
@@ -59,6 +62,15 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
       navigateOrPromptLogin(`/tryout/${DEFAULT_MANDIRI_PACKAGE_ID}`);
       return;
     }
+    if (isAuthenticated) {
+      setCheckoutCode(
+        mapTierToBillingCode(
+          selection.tier?.id,
+          selection.planId === "all-access"
+        )
+      );
+      return;
+    }
     setSelectedPlan(selection);
   };
 
@@ -69,6 +81,10 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
 
   const content = (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+      {isAuthenticated && (
+        <EntitlementBar onQuickUpgrade={() => setCheckoutCode("ALL_ACCESS")} />
+      )}
+
       <PricingSection
         key={initialTierId}
         initialTierId={initialTierId}
@@ -76,6 +92,16 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
         onSelectPlan={handleSelectPlan}
         className="border border-slate-200/80 shadow-xs dark:border-slate-800"
       />
+
+      {checkoutCode && (
+        <CheckoutDialog
+          open={Boolean(checkoutCode)}
+          onOpenChange={(open) => {
+            if (!open) setCheckoutCode(null);
+          }}
+          packageCode={checkoutCode}
+        />
+      )}
 
       <Dialog
         open={Boolean(selectedPlan)}
@@ -88,10 +114,10 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
             <>
               <DialogHeader className="gap-2">
                 <div className="flex items-center gap-2">
-                  <Badge className="rounded-full bg-blue-600 text-white hover:bg-blue-600">
+                  <Badge>
                     {selectedPlan.planId === "all-access" ? (
                       <>
-                        <Sparkles className="size-3" aria-hidden="true" />
+                        <Sparkles data-icon="inline-start" aria-hidden="true" />
                         Rekomendasi Utama
                       </>
                     ) : (
@@ -99,40 +125,21 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
                     )}
                   </Badge>
                 </div>
-                <DialogTitle className="font-heading text-xl font-extrabold text-[#0B1E40] dark:text-white">
+                <DialogTitle className="font-heading text-xl font-extrabold">
                   {selectedPlan.planName}
                 </DialogTitle>
-                <DialogDescription className="text-sm text-slate-600 dark:text-slate-300">
+                <DialogDescription className="text-sm">
                   {selectedPlan.priceLabel} · Nominal pembayaran{" "}
-                  <strong className="font-bold text-[#0B1E40] tabular-nums dark:text-white">
+                  <strong className="font-bold text-foreground tabular-nums">
                     {selectedPlan.priceDisplay}
                   </strong>
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="flex flex-col gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-sm dark:border-blue-900/50 dark:bg-blue-950/40">
-                <div className="flex items-start gap-2.5 text-slate-700 dark:text-slate-200">
-                  <CheckCircle2
-                    className="mt-0.5 size-4 shrink-0 text-blue-600 dark:text-blue-400"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {selectedPlan.planId === "all-access"
-                      ? "Mendapatkan akses seluruh paket Try Out, pembahasan lengkap, materi pembelajaran TIU terstruktur, dan drilling semua jenis soal TIU."
-                      : `Mendapatkan akses ${selectedPlan.tier?.packageCountLabel ?? "Paket Try Out CAT SKD"} dan ${selectedPlan.tier?.drillingBenefit ?? "drilling soal"} lengkap dengan pembahasan per nomor serta analisis skor TWK, TIU, dan TKP.`}
-                  </span>
-                </div>
-                <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">
-                  <ShieldCheck
-                    className="mt-0.5 size-4 shrink-0 text-blue-600 dark:text-blue-400"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    Akses paket aktif secara otomatis setelah pembayaran
-                    terkonfirmasi.
-                  </span>
-                </div>
-              </div>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Silakan masuk ke portal akun Sahabat CPNS Anda untuk membuat
+                invoice QRIS dan mengaktifkan hak akses paket secara otomatis.
+              </p>
 
               <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button
@@ -142,34 +149,17 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
                 >
                   Tutup
                 </Button>
-                {selectedPlan.planId === "all-access" && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setSelectedPlan(null);
-                      navigateOrPromptLogin("/drilling");
-                    }}
-                  >
-                    <Target data-icon="inline-start" aria-hidden="true" />
-                    Buka Drilling TIU
-                  </Button>
-                )}
                 <Button
                   type="button"
-                  className="bg-blue-600 font-bold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
                   onClick={() => {
-                    const msg = isAuthenticated
-                      ? `Paket ${selectedPlan.planName} (${selectedPlan.priceDisplay}) dipilih. Silakan mulai simulasi.`
-                      : `Masuk ke portal untuk melanjutkan aktivasi ${selectedPlan.planName}.`;
-                    toast.success(msg);
+                    toast.success(
+                      `Masuk ke portal untuk melanjutkan aktivasi ${selectedPlan.planName}.`
+                    );
                     setSelectedPlan(null);
-                    navigateOrPromptLogin(targetDestination);
+                    navigateOrPromptLogin("/paket");
                   }}
                 >
-                  {isAuthenticated
-                    ? "Lanjutkan ke Paket Try Out"
-                    : "Masuk & Lanjutkan Aktivasi"}
+                  Masuk &amp; Lanjutkan Aktivasi
                   <ArrowRight data-icon="inline-end" aria-hidden="true" />
                 </Button>
               </DialogFooter>

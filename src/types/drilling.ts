@@ -33,6 +33,7 @@ export interface ActiveDrillingSession {
   durationMinutes: number;
   perQuestionSeconds: number;
   status?: DrillingSessionStatus;
+  isPreview?: boolean;
   startedAt: string;
   serverEndTime: string;
   serverNow: string;

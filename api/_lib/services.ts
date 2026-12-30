@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { DEMO_USER_ID } from '../../src/data/seed-data.js';
 import type {
@@ -9,14 +9,18 @@ import type {
   AuthOAuthUrlResponse,
   AuthSessionResponse,
   AuthSuccessResponse,
+  CreateTransactionResponse,
+  EntitlementsResponse,
   FormationsQueryParams,
   FormationsResponse,
+  PaymentWebhookResponse,
   PinFormationResponse,
   RegulationsResponse,
   SanitizedQuestion,
   StartExamResponse,
   SubmitExamResponse,
   SyncAnswerResponse,
+  UnlockPackageResponse,
   UpdateProfileTrackResponse,
 } from '../../src/types/api.js';
 import type {
@@ -24,6 +28,7 @@ import type {
   ExamAttemptRecord,
   ExamPackageRecord,
   ExamRegulationRecord,
+  PackageBillingCode,
   QuestionRecord,
   TestCategory,
   UserProfileRecord,
@@ -38,6 +43,11 @@ import type {
   DrillingResult,
   StoredDrillingSession,
 } from '../../src/types/drilling.js';
+import {
+  BILLING_BY_CODE,
+  BILLING_CATALOG,
+  buildQrisPayloadString,
+} from './billing-catalog.js';
 import { getExamCache, type ExamCacheAdapter } from './cache.js';
 import {
   buildDrillingSeenStats,
@@ -61,6 +71,7 @@ export class DomainApiError extends Error {
       | 'VALIDATION_ERROR'
       | 'UNAUTHORIZED'
       | 'FORBIDDEN'
+      | 'PAYMENT_REQUIRED'
       | 'NOT_FOUND'
       | 'EXAM_EXPIRED'
       | 'ATTEMPT_ALREADY_SUBMITTED'
@@ -96,6 +107,7 @@ export const updateProfileTrackSchema = z.object({
 export const startExamSchema = z.object({
   packageId: z.string().min(1, 'packageId wajib diisi'),
   userId: z.string().min(1).optional(),
+  consumeQuota: z.boolean().optional().default(false),
 });
 
 export const syncAnswerSchema = z.object({
@@ -157,6 +169,7 @@ export interface ServiceDeps {
   cache?: ExamCacheAdapter;
   now?: () => Date;
   actorUserId?: string;
+  lockTiuWhenAnonymous?: boolean;
 }
 
 const registerAuthSchema = z.object({
@@ -280,10 +293,34 @@ export async function getMaterialsService(
   deps?: ServiceDeps
 ) {
   const { repo } = await resolveDeps(deps);
-  const [topics, materials] = await Promise.all([
+  const [topics, rawMaterials] = await Promise.all([
     repo.getTopics(params?.category),
     repo.getMaterials(params),
   ]);
+
+  let enforceTiuLock = false;
+  if (deps?.actorUserId) {
+    const entitlement = await repo.getUserEntitlement(deps.actorUserId);
+    enforceTiuLock = !entitlement.hasAllAccess;
+  } else if (deps?.lockTiuWhenAnonymous) {
+    enforceTiuLock = true;
+  }
+
+  const materials = rawMaterials.map((m) => {
+    if (enforceTiuLock && m.category === 'TIU') {
+      return {
+        ...m,
+        contentMarkdown: '',
+        cheatsheetMarkdown: '',
+        isLocked: true,
+      };
+    }
+    return {
+      ...m,
+      isLocked: false,
+    };
+  });
+
   return { topics, materials };
 }
 
@@ -361,6 +398,50 @@ export async function startExamService(
       questions: sanitizeQuestionsForExam(pkgBundle.questions),
       savedAnswers,
     };
+  }
+
+  // Validasi entitlement paket TO: Paket #1 gratis untuk user login; Paket #2+ perlu All-Access, sudah terbuka, atau klaim 1 kuota TO
+  const pkg = pkgBundle.examPackage;
+  const isFreePkg = Boolean(pkg.isFree) || pkg.code === 'SKD-2026-PART-01';
+  if (!isFreePkg) {
+    const ent = await repo.getUserEntitlement(userId);
+    const isUnlocked = ent.hasAllAccess || ent.unlockedPackageIds.includes(pkg.id);
+    if (!isUnlocked) {
+      if (parsed.data.consumeQuota && ent.tryoutQuota > 0) {
+        const claim = await repo.claimTryoutPackageQuota(userId, pkg.id);
+        if (!claim.unlocked) {
+          throw new DomainApiError(
+            403,
+            'PAYMENT_REQUIRED',
+            'Kuota paket Try Out Anda tidak mencukupi untuk membuka paket ini.',
+            {
+              lockType: 'TRYOUT_PACKAGE',
+              packageId: pkg.id,
+              packageCode: pkg.code,
+              packageTitle: pkg.title,
+              tryoutQuota: claim.entitlement.tryoutQuota,
+              canUseQuota: false,
+            }
+          );
+        }
+      } else {
+        throw new DomainApiError(
+          403,
+          'PAYMENT_REQUIRED',
+          ent.tryoutQuota > 0
+            ? `Paket "${pkg.title}" masih terkunci. Pakai 1 kuota Try Out (${ent.tryoutQuota} tersedia) atau upgrade All-Access.`
+            : `Paket "${pkg.title}" masih terkunci. Beli Satuan 1 Paket, Bundling, atau Paket Lengkap All-Access untuk membukanya.`,
+          {
+            lockType: 'TRYOUT_PACKAGE',
+            packageId: pkg.id,
+            packageCode: pkg.code,
+            packageTitle: pkg.title,
+            tryoutQuota: ent.tryoutQuota,
+            canUseQuota: ent.tryoutQuota > 0,
+          }
+        );
+      }
+    }
   }
 
   const startedAt = currentNow.toISOString();
@@ -644,15 +725,36 @@ export async function getAnalyticsService(
     questionsById.set(item.question.id, item.question);
   }
 
-  return buildAnalyticsPayload({
+  const entitlement = await repo.getUserEntitlement(attempt.userId);
+  const pkg = pkgBundle.examPackage;
+  const isReviewUnlocked =
+    Boolean(pkg.isFree) ||
+    pkg.code === 'SKD-2026-PART-01' ||
+    entitlement.hasAllAccess ||
+    entitlement.unlockedPackageIds.includes(pkg.id);
+
+  const payload = buildAnalyticsPayload({
     attempt,
-    examPackage: pkgBundle.examPackage,
+    examPackage: pkg,
     answers,
     questionsById,
     pinnedFormations,
     rankingSnapshots: snapshots,
     filter,
   });
+
+  if (!isReviewUnlocked) {
+    return {
+      ...payload,
+      answers: [],
+      reviewLocked: true,
+    };
+  }
+
+  return {
+    ...payload,
+    reviewLocked: false,
+  };
 }
 
 export async function getFormationsService(
@@ -1293,6 +1395,7 @@ const startDrillingSchema = z.object({
   durationMinutes: z.number().int().min(5).max(180),
   perQuestionSeconds: z.number().int().min(15).max(300),
   shuffle: z.boolean().optional().default(true),
+  preview: z.boolean().optional().default(false),
 });
 
 const syncDrillingSchema = z.object({
@@ -1463,6 +1566,44 @@ export async function startDrillingService(
   const { repo, now } = await resolveDeps(deps);
   const userId = parsed.data.userId ?? DEMO_USER_ID;
 
+  const entitlement = await repo.getUserEntitlement(userId);
+  const hasUnlimitedDrilling =
+    entitlement.hasAllAccess || entitlement.hasUnlimitedDrilling;
+  let isPreview = false;
+  let targetQuestionCount = parsed.data.questionCount;
+
+  if (!hasUnlimitedDrilling) {
+    if (parsed.data.preview) {
+      isPreview = true;
+      targetQuestionCount = Math.min(Math.max(parsed.data.questionCount, 3), 5);
+    } else if (entitlement.drillingQuota > 0) {
+      const consumed = await repo.consumeDrillingQuota(userId);
+      if (!consumed.allowed) {
+        throw new DomainApiError(
+          403,
+          'PAYMENT_REQUIRED',
+          'Kuota drilling soal Anda sudah habis. Gunakan Mode Preview Gratis (5 soal) atau upgrade ke Bundling 12 / Paket Lengkap All-Access.',
+          {
+            lockType: 'DRILLING',
+            previewAvailable: true,
+            drillingQuota: consumed.entitlement.drillingQuota,
+          }
+        );
+      }
+    } else {
+      throw new DomainApiError(
+        403,
+        'PAYMENT_REQUIRED',
+        'Kuota drilling soal Anda habis (0 tersisa). Coba Mode Preview Gratis 5 soal atau upgrade paket.',
+        {
+          lockType: 'DRILLING',
+          previewAvailable: true,
+          drillingQuota: 0,
+        }
+      );
+    }
+  }
+
   // Batalkan sesi berjalan sebelumnya bila user memulai sesi baru
   const previousActive = await repo.getActiveDrillingSessionRecord(userId);
   if (previousActive) {
@@ -1492,7 +1633,7 @@ export async function startDrillingService(
 
   const pickedMeta = selectDrillingQuestionsStratified<DrillingPoolQuestionMeta>(
     poolByTopicId,
-    parsed.data.questionCount,
+    targetQuestionCount,
     parsed.data.shuffle,
     seenStats
   );
@@ -1521,7 +1662,9 @@ export async function startDrillingService(
   const stored = await repo.createDrillingSessionRecord({
     id: `drill-${randomUUID()}`,
     userId,
-    title: buildDrillingTitle(categories, ordered.length),
+    title: isPreview
+      ? `Preview Drilling (${ordered.length} Soal)`
+      : buildDrillingTitle(categories, ordered.length),
     categories,
     selectedTopicSlugs: chosenTopics.map((t) => t.slug),
     timingMode: parsed.data.timingMode,
@@ -1544,6 +1687,7 @@ export async function startDrillingService(
     durationMinutes: stored.durationMinutes,
     perQuestionSeconds: stored.perQuestionSeconds,
     status: stored.status,
+    isPreview,
     startedAt: stored.startedAt,
     serverEndTime: stored.serverEndTime,
     serverNow: startedAt,
@@ -1839,4 +1983,269 @@ export async function getDrillingResultService(
     stored.drafts,
     stored.submittedAt ?? stored.startedAt
   ).result;
+}
+
+// ============================================================================
+// EPIC 6: SISTEM KUOTA PAKET, ALL-ACCESS & WEBHOOK PEMBAYARAN
+// ============================================================================
+
+const packageBillingCodeEnum = z.enum([
+  'SATUAN_1',
+  'BUNDLING_3',
+  'BUNDLING_6',
+  'BUNDLING_12',
+  'ALL_ACCESS',
+]);
+
+const createTransactionSchema = z.object({
+  packageCode: packageBillingCodeEnum,
+  paymentMethod: z
+    .enum(['qris_static_sim', 'manual_qris_wa'])
+    .optional()
+    .default('qris_static_sim'),
+  targetPackageId: z.string().min(1).optional(),
+  userId: z.string().min(1).optional(),
+});
+
+const paymentWebhookSchema = z.object({
+  orderId: z.string().min(1),
+  status: z.enum(['paid', 'failed', 'expired']),
+  signature: z.string().min(1).optional(),
+  paymentMethod: z.string().optional(),
+  externalReference: z.string().optional(),
+});
+
+const unlockPackageSchema = z.object({
+  packageId: z.string().min(1),
+  userId: z.string().min(1).optional(),
+});
+
+function getPaymentWebhookSecret(): string {
+  return (
+    process.env.PAYMENT_WEBHOOK_SECRET?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    'sahabat-cpns-qris-webhook-2026-dev-secret'
+  );
+}
+
+export function signPaymentWebhook(orderId: string, status: string): string {
+  return createHmac('sha256', getPaymentWebhookSecret())
+    .update(`${orderId}:${status}`)
+    .digest('hex');
+}
+
+function verifyPaymentWebhookSignature(
+  orderId: string,
+  status: string,
+  signature: string
+): boolean {
+  const expected = signPaymentWebhook(orderId, status);
+  const providedBuf = Buffer.from(signature.trim().toLowerCase(), 'utf8');
+  const expectedBuf = Buffer.from(expected.toLowerCase(), 'utf8');
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+
+export async function getEntitlementsService(
+  userId = DEMO_USER_ID,
+  deps?: ServiceDeps
+): Promise<EntitlementsResponse> {
+  const { repo } = await resolveDeps(deps);
+  const [entitlement, transactions] = await Promise.all([
+    repo.getUserEntitlement(userId),
+    repo.listUserTransactions(userId, 20),
+  ]);
+  return {
+    entitlement,
+    catalog: [...BILLING_CATALOG],
+    transactions,
+  };
+}
+
+export async function unlockTryoutPackageService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<UnlockPackageResponse> {
+  const parsed = unlockPackageSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Parameter buka paket tidak valid',
+      parsed.error.flatten()
+    );
+  }
+
+  const { repo } = await resolveDeps(deps);
+  const userId = parsed.data.userId ?? DEMO_USER_ID;
+  const pkgBundle = await repo.getPackageWithQuestions(parsed.data.packageId);
+  if (!pkgBundle) {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Paket tryout tidak ditemukan');
+  }
+
+  const pkg = pkgBundle.examPackage;
+  if (pkg.isFree || pkg.code === 'SKD-2026-PART-01') {
+    const entitlement = await repo.getUserEntitlement(userId);
+    return {
+      unlocked: true,
+      consumedQuota: false,
+      packageId: pkg.id,
+      entitlement,
+    };
+  }
+
+  const claimed = await repo.claimTryoutPackageQuota(userId, pkg.id);
+  if (!claimed.unlocked) {
+    throw new DomainApiError(
+      403,
+      'PAYMENT_REQUIRED',
+      'Kuota paket Try Out Anda habis. Beli Paket Satuan, Bundling, atau All-Access terlebih dahulu.',
+      {
+        lockType: 'TRYOUT_PACKAGE',
+        packageId: pkg.id,
+        tryoutQuota: claimed.entitlement.tryoutQuota,
+        canUseQuota: false,
+      }
+    );
+  }
+
+  return {
+    unlocked: true,
+    consumedQuota: claimed.consumedQuota,
+    packageId: pkg.id,
+    entitlement: claimed.entitlement,
+  };
+}
+
+export async function createTransactionService(
+  rawInput: unknown,
+  deps?: ServiceDeps
+): Promise<CreateTransactionResponse> {
+  const parsed = createTransactionSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Parameter transaksi pembayaran tidak valid',
+      parsed.error.flatten()
+    );
+  }
+
+  const { repo } = await resolveDeps(deps);
+  const userId = parsed.data.userId ?? DEMO_USER_ID;
+  const user = await repo.getUserById(userId);
+  if (!user) {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Akun pengguna tidak ditemukan');
+  }
+
+  const spec = BILLING_BY_CODE.get(parsed.data.packageCode as PackageBillingCode);
+  if (!spec) {
+    throw new DomainApiError(404, 'NOT_FOUND', 'Kode paket pembayaran tidak dikenal');
+  }
+
+  const orderId = `CPNS-${Date.now().toString(36).toUpperCase()}-${randomUUID()
+    .slice(0, 6)
+    .toUpperCase()}`;
+  const qrisPayload = buildQrisPayloadString({
+    orderId,
+    amount: spec.amount,
+  });
+  const qrCodeDataUrl = await renderQrDataUrl(qrisPayload);
+
+  const transaction = await repo.createTransactionRecord({
+    id: randomUUID(),
+    orderId,
+    userId,
+    packageCode: spec.code,
+    quotaGranted: spec.quotaGranted,
+    drillingQuotaGranted: spec.drillingQuotaGranted,
+    grantUnlimitedDrilling: spec.grantUnlimitedDrilling,
+    grantAllAccess: spec.grantAllAccess,
+    amount: spec.amount,
+    paymentMethod: parsed.data.paymentMethod,
+    paymentPayload: {
+      packageName: spec.name,
+      shortLabel: spec.shortLabel,
+      targetPackageId: parsed.data.targetPackageId ?? null,
+      qrisPayload,
+    },
+  });
+
+  return {
+    transaction,
+    qrisPayload,
+    qrCodeDataUrl,
+    confirmSignature: signPaymentWebhook(orderId, 'paid'),
+    simulatedGateway: true,
+    message:
+      parsed.data.paymentMethod === 'manual_qris_wa'
+        ? `Invoice ${orderId} dibuat. Selesaikan transfer QRIS lalu konfirmasi ke admin WA atau tekan tombol simulasi verifikasi.`
+        : `Invoice QRIS ${orderId} siap dibayar (${spec.priceDisplay}).`,
+  };
+}
+
+export async function processPaymentWebhookService(
+  rawInput: unknown,
+  headerSignature?: string,
+  deps?: ServiceDeps
+): Promise<PaymentWebhookResponse> {
+  const parsed = paymentWebhookSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainApiError(
+      400,
+      'VALIDATION_ERROR',
+      'Payload webhook pembayaran tidak valid',
+      parsed.error.flatten()
+    );
+  }
+
+  const signature = headerSignature?.trim() || parsed.data.signature?.trim() || '';
+  if (
+    !signature ||
+    !verifyPaymentWebhookSignature(parsed.data.orderId, parsed.data.status, signature)
+  ) {
+    throw new DomainApiError(
+      401,
+      'UNAUTHORIZED',
+      'Tanda tangan webhook pembayaran tidak valid'
+    );
+  }
+
+  const { repo, now } = await resolveDeps(deps);
+  if (parsed.data.status === 'paid') {
+    try {
+      const res = await repo.markTransactionPaidAndGrant(parsed.data.orderId, {
+        webhookConfirmedAt: now().toISOString(),
+        ...(parsed.data.paymentMethod ? { paymentMethod: parsed.data.paymentMethod } : {}),
+        ...(parsed.data.externalReference
+          ? { externalReference: parsed.data.externalReference }
+          : {}),
+      });
+      return res;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'TRANSACTION_NOT_FOUND') {
+        throw new DomainApiError(404, 'NOT_FOUND', 'Transaksi tidak ditemukan');
+      }
+      throw err;
+    }
+  }
+
+  try {
+    const res = await repo.updateTransactionStatus({
+      orderId: parsed.data.orderId,
+      status: parsed.data.status,
+      paymentPayload: {
+        webhookUpdatedAt: now().toISOString(),
+        ...(parsed.data.externalReference
+          ? { externalReference: parsed.data.externalReference }
+          : {}),
+      },
+    });
+    return { ...res, newlyPaid: false };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'TRANSACTION_NOT_FOUND') {
+      throw new DomainApiError(404, 'NOT_FOUND', 'Transaksi tidak ditemukan');
+    }
+    throw err;
+  }
 }

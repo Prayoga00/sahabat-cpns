@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,6 +14,7 @@ import {
   Info,
   Layers,
   LayoutGrid,
+  Lock,
   Minus,
   Play,
   Plus,
@@ -29,10 +31,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AnswerReviewCard } from "@/app/components/AnswerReviewCard";
+import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { MarkdownContent } from "@/app/components/MarkdownContent";
 import { MathText } from "@/app/components/MathText";
 import { QuestionPaletteGrid } from "@/app/components/QuestionPaletteGrid";
 import { QuestionStimulus } from "@/app/components/QuestionStimulus";
+import { ApiClientError, fetchEntitlements } from "@/app/lib/api-client";
 import { SEED_MATERIALS } from "@/data/seed-data";
 import {
   abandonDrillingSessionAsync,
@@ -126,7 +131,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import type { AnswerReviewFilter } from "@/types/api";
-import type { DraftAnswer, OptionKey, TestCategory } from "@/types/domain";
+import type {
+  DraftAnswer,
+  OptionKey,
+  PackageBillingCode,
+  TestCategory,
+} from "@/types/domain";
 
 const CATEGORY_BADGE_CLASS: Record<TestCategory, string> = {
   TWK: "bg-info text-info-foreground",
@@ -342,7 +352,21 @@ function DrillingConfigurator({
   onOpenHistory,
   onStart,
 }: DrillingConfiguratorProps) {
+  const queryClient = useQueryClient();
+  const { data: entitlementsData } = useQuery({
+    queryKey: ["entitlements"],
+    queryFn: fetchEntitlements,
+  });
+  const entitlement = entitlementsData?.entitlement;
+  const hasUnlimitedDrilling = Boolean(
+    entitlement?.hasAllAccess || entitlement?.hasUnlimitedDrilling
+  );
+  const drillingQuota = entitlement?.drillingQuota ?? 0;
+
   const [guideOpen, setGuideOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [checkoutCode, setCheckoutCode] =
+    useState<PackageBillingCode | null>(null);
   const [previewTopicSlug, setPreviewTopicSlug] = useState<string | null>(null);
   const previewMaterial = useMemo(
     () =>
@@ -465,7 +489,7 @@ function DrillingConfigurator({
     durationMinutes,
   ]);
 
-  const handleLaunch = async () => {
+  const handleLaunch = async (preview = false) => {
     if (availableCount === 0 || launching) {
       if (availableCount === 0) {
         toast.error("Pilih minimal 1 kategori atau submateri di Langkah 1.");
@@ -476,14 +500,23 @@ function DrillingConfigurator({
     try {
       const session = await startDrillingSessionAsync({
         selectedTopicSlugs: selectedSlugs,
-        questionCount: Math.max(1, effectiveQuestionCount),
+        questionCount: preview
+          ? Math.min(Math.max(effectiveQuestionCount, 3), 5)
+          : Math.max(1, effectiveQuestionCount),
         timingMode,
         durationMinutes,
         perQuestionSeconds,
         shuffle,
+        preview,
       });
+      void queryClient.invalidateQueries({ queryKey: ["entitlements"] });
+      setUpgradeOpen(false);
       onStart(session);
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === "PAYMENT_REQUIRED") {
+        setUpgradeOpen(true);
+        return;
+      }
       toast.error(
         err instanceof Error ? err.message : "Gagal menyiapkan sesi drilling"
       );
@@ -494,6 +527,7 @@ function DrillingConfigurator({
 
   return (
     <div className="flex flex-col gap-6">
+      <EntitlementBar onQuickUpgrade={() => setCheckoutCode("ALL_ACCESS")} />
       {/* 1. Hero Banner (EduCAT Sahabat CPNS Surface + Referensi Drilling Summary Pills) */}
       <Card className="gap-0 overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
         <div className="hero-welcome-surface flex flex-col justify-between gap-5 p-5 sm:p-6 lg:flex-row lg:items-center">
@@ -1174,17 +1208,33 @@ function DrillingConfigurator({
             )}
           </div>
 
-          <Button
-            type="button"
-            size="lg"
-            disabled={availableCount === 0 || launching}
-            className="min-h-12 shrink-0 rounded-xl px-6 font-bold shadow-xs"
-            onClick={handleLaunch}
-          >
-            <Timer data-icon="inline-start" />
-            {launching ? "Menyiapkan Soal…" : "Mulai Test Drilling"}
-            <ArrowRight data-icon="inline-end" />
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!hasUnlimitedDrilling && drillingQuota === 0 && (
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                disabled={availableCount === 0 || launching}
+                className="min-h-12 shrink-0 rounded-xl bg-card px-4 font-semibold"
+                onClick={() => handleLaunch(true)}
+              >
+                <Sparkles data-icon="inline-start" />
+                Preview Gratis (5 Soal)
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              size="lg"
+              disabled={availableCount === 0 || launching}
+              className="min-h-12 shrink-0 rounded-xl px-6 font-bold shadow-xs"
+              onClick={() => handleLaunch(false)}
+            >
+              <Timer data-icon="inline-start" />
+              {launching ? "Menyiapkan Soal…" : "Mulai Test Drilling"}
+              <ArrowRight data-icon="inline-end" />
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -1290,15 +1340,45 @@ function DrillingConfigurator({
                   <TabsTrigger value="cheatsheet">Cheatsheet Cepat</TabsTrigger>
                 </TabsList>
 
-                <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                  <TabsContent value="ringkasan" className="mt-0 pb-2">
-                    <MarkdownContent markdown={previewMaterial.contentMarkdown} />
-                  </TabsContent>
-                  <TabsContent value="cheatsheet" className="mt-0 pb-2">
-                    <MarkdownContent
-                      markdown={previewMaterial.cheatsheetMarkdown}
-                    />
-                  </TabsContent>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+                  {previewMaterial.category === "TIU" &&
+                  !entitlement?.hasAllAccess ? (
+                    <div className="flex flex-col gap-3 rounded-xl border border-primary/25 bg-muted/30 p-4">
+                      <div className="flex items-center gap-2">
+                        <Badge>
+                          <Lock data-icon="inline-start" />
+                          Materi TIU All-Access
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        Isi materi lengkap &amp; cheatsheet cepat sub-topik TIU
+                        terbuka dengan <strong>Paket Lengkap All-Access</strong>{" "}
+                        (Rp 99.000).
+                      </p>
+                      <Button
+                        type="button"
+                        className="w-fit font-bold"
+                        onClick={() => {
+                          setPreviewTopicSlug(null);
+                          setCheckoutCode("ALL_ACCESS");
+                        }}
+                      >
+                        <Sparkles data-icon="inline-start" />
+                        Upgrade All-Access · Rp 99.000
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <TabsContent value="ringkasan" className="mt-0 pb-2">
+                        <MarkdownContent markdown={previewMaterial.contentMarkdown} />
+                      </TabsContent>
+                      <TabsContent value="cheatsheet" className="mt-0 pb-2">
+                        <MarkdownContent
+                          markdown={previewMaterial.cheatsheetMarkdown}
+                        />
+                      </TabsContent>
+                    </>
+                  )}
                 </div>
               </Tabs>
 
@@ -1340,6 +1420,121 @@ function DrillingConfigurator({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Modal Upgrade / Preview Gratis ketika kuota drilling habis */}
+      <Dialog open={upgradeOpen} onOpenChange={setUpgradeOpen}>
+        <DialogContent className="rounded-2xl sm:max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <Badge>
+                <Lock data-icon="inline-start" />
+                Kuota Drilling Habis
+              </Badge>
+            </div>
+            <DialogTitle className="mt-1 font-heading text-xl font-extrabold">
+              Lanjutkan Latihan Drilling Tanpa Batas
+            </DialogTitle>
+            <DialogDescription className="text-sm">
+              Anda dapat mencoba <strong>Mode Preview Gratis (5 soal)</strong>{" "}
+              terlebih dahulu, atau mengaktifkan paket untuk membuka sesi drilling
+              penuh.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradeOpen(false);
+                setCheckoutCode("ALL_ACCESS");
+              }}
+              className="flex items-center justify-between rounded-xl border-2 border-primary bg-primary/[0.06] p-3.5 text-left transition-colors hover:bg-primary/10"
+            >
+              <div>
+                <div className="text-sm font-bold text-foreground">
+                  Paket Lengkap All-Access
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Semua TO + Pembahasan + Materi TIU + Drilling sepuasnya
+                </div>
+              </div>
+              <span className="font-mono text-sm font-extrabold text-primary tabular-nums">
+                Rp 99.000
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradeOpen(false);
+                setCheckoutCode("BUNDLING_12");
+              }}
+              className="flex items-center justify-between rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary"
+            >
+              <div>
+                <div className="text-sm font-bold text-foreground">
+                  Bundling 12 Paket TO + Drilling Sepuasnya
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  12 Kuota TO + Pembahasan + Drilling soal tanpa batas
+                </div>
+              </div>
+              <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                Rp 55.000
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradeOpen(false);
+                setCheckoutCode("BUNDLING_3");
+              }}
+              className="flex items-center justify-between rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary"
+            >
+              <div>
+                <div className="text-sm font-bold text-foreground">
+                  Bundling 3 Paket TO + 12x Drilling
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  3 Kuota TO + Bonus 12x sesi drilling soal
+                </div>
+              </div>
+              <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                Rp 15.000
+              </span>
+            </button>
+          </div>
+
+          <DialogFooter className="flex flex-wrap gap-2 sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleLaunch(true)}
+            >
+              <Sparkles data-icon="inline-start" />
+              Coba Preview Gratis (5 Soal)
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setUpgradeOpen(false)}
+            >
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {checkoutCode && (
+        <CheckoutDialog
+          open={Boolean(checkoutCode)}
+          onOpenChange={(open) => {
+            if (!open) setCheckoutCode(null);
+          }}
+          packageCode={checkoutCode}
+        />
+      )}
     </div>
   );
 }

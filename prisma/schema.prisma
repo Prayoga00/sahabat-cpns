@@ -138,6 +138,8 @@ model User {
   materialBookmarks UserMaterialBookmark[]
   miniQuizAttempts  MiniQuizAttempt[]
   drillingSessions  DrillingSession[]
+  entitlement       UserEntitlement?
+  transactions      Transaction[]
 
   @@index([selectedTrack])
   @@map("users")
@@ -278,6 +280,8 @@ model ExamPackage {
   mode             TryoutMode @default(MANDIRI)
   bundleId         String?    @map("bundle_id") @db.Text
   partNumber       Int?       @map("part_number")
+  packageNumber    Int?       @map("package_number")
+  isFree           Boolean    @default(false) @map("is_free")
   totalQuestions   Int        @default(110) @map("total_questions")
   twkCount         Int        @default(30) @map("twk_count")
   tiuCount         Int        @default(35) @map("tiu_count")
@@ -288,6 +292,7 @@ model ExamPackage {
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  tryoutPackage    TryoutPackage?
   questions        ExamPackageQuestion[]
   attempts         ExamAttempt[]
   rankingSnapshots FormationRankingSnapshot[]
@@ -491,4 +496,64 @@ model FormationRankingSnapshot {
   @@index([packageId])
   @@index([formationId])
   @@map("formation_ranking_snapshots")
+}
+
+// ============================================================================
+// EPIC 6: KUOTA PAKET TRYOUT, ALL-ACCESS ENTITLEMENT & TRANSAKSI PEMBAYARAN
+// ============================================================================
+
+model TryoutPackage {
+  id            String   @id @db.Uuid
+  code          String   @unique @db.Text
+  title         String   @db.Text
+  packageNumber Int      @map("package_number")
+  isFree        Boolean  @default(false) @map("is_free")
+  isPublished   Boolean  @default(true) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  examPackage ExamPackage @relation(fields: [id], references: [id], onDelete: Cascade)
+
+  @@unique([packageNumber])
+  @@index([isFree, packageNumber])
+  @@map("tryout_packages")
+}
+
+model UserEntitlement {
+  userId               String   @id @map("user_id") @db.Uuid
+  hasAllAccess         Boolean  @default(false) @map("has_all_access")
+  tryoutQuota          Int      @default(0) @map("tryout_quota")
+  drillingQuota        Int      @default(0) @map("drilling_quota")
+  hasUnlimitedDrilling Boolean  @default(false) @map("has_unlimited_drilling")
+  unlockedPackageIds   String[] @default([]) @map("unlocked_package_ids") @db.Text
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_entitlements")
+}
+
+model Transaction {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  orderId                String    @unique @map("order_id") @db.Text
+  userId                 String    @map("user_id") @db.Uuid
+  packageCode            String    @map("package_code") @db.Text
+  quotaGranted           Int       @default(0) @map("quota_granted")
+  drillingQuotaGranted   Int       @default(0) @map("drilling_quota_granted")
+  grantUnlimitedDrilling Boolean   @default(false) @map("grant_unlimited_drilling")
+  grantAllAccess         Boolean   @default(false) @map("grant_all_access")
+  amount                 Int
+  status                 String    @default("pending") @db.Text
+  paymentMethod          String    @default("qris_static_sim") @map("payment_method") @db.Text
+  paymentPayload         Json      @default("{}") @map("payment_payload")
+  paidAt                 DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("transactions")
 }

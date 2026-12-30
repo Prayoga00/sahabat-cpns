@@ -239,6 +239,8 @@ async function main(): Promise<void> {
 
   console.log(`[seed] Seeding ${SEED_PACKAGES.length} exam packages...`);
   for (const pkg of SEED_PACKAGES) {
+    const resolvedNumber = pkg.packageNumber ?? pkg.partNumber ?? 22;
+    const resolvedFree = Boolean(pkg.isFree ?? pkg.partNumber === 1);
     await prisma.examPackage.upsert({
       where: { code: pkg.code },
       update: {
@@ -247,6 +249,8 @@ async function main(): Promise<void> {
         mode: pkg.mode,
         bundleId: pkg.bundleId ?? null,
         partNumber: pkg.partNumber ?? null,
+        packageNumber: resolvedNumber,
+        isFree: resolvedFree,
         totalQuestions: pkg.totalQuestions,
         twkCount: pkg.twkCount,
         tiuCount: pkg.tiuCount,
@@ -263,12 +267,33 @@ async function main(): Promise<void> {
         mode: pkg.mode,
         bundleId: pkg.bundleId ?? null,
         partNumber: pkg.partNumber ?? null,
+        packageNumber: resolvedNumber,
+        isFree: resolvedFree,
         totalQuestions: pkg.totalQuestions,
         twkCount: pkg.twkCount,
         tiuCount: pkg.tiuCount,
         tkpCount: pkg.tkpCount,
         scheduledStartAt: pkg.scheduledStartAt ? new Date(pkg.scheduledStartAt) : null,
         scheduledEndAt: pkg.scheduledEndAt ? new Date(pkg.scheduledEndAt) : null,
+        isPublished: pkg.isPublished,
+      },
+    });
+
+    await prisma.tryoutPackage.upsert({
+      where: { id: pkg.id },
+      update: {
+        code: pkg.code,
+        title: pkg.title,
+        packageNumber: resolvedNumber,
+        isFree: resolvedFree,
+        isPublished: pkg.isPublished,
+      },
+      create: {
+        id: pkg.id,
+        code: pkg.code,
+        title: pkg.title,
+        packageNumber: resolvedNumber,
+        isFree: resolvedFree,
         isPublished: pkg.isPublished,
       },
     });

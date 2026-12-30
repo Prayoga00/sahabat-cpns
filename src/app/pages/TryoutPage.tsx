@@ -14,12 +14,17 @@ import {
   History,
   Keyboard,
   LayoutGrid,
+  Lock,
   Send,
   ShieldCheck,
+  Sparkles,
+  Unlock,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { formatClock, OPTION_KEYS } from "@/app/lib/exam-helpers";
 import { MathText } from "@/app/components/MathText";
 import { QuestionPaletteGrid } from "@/app/components/QuestionPaletteGrid";
@@ -32,6 +37,8 @@ import {
 } from "@/app/components/TryoutBriefingDialog";
 import { TryoutPartCard } from "@/app/components/TryoutPartCard";
 import {
+  ApiClientError,
+  fetchEntitlements,
   fetchPackages,
   fetchProfile,
   fetchRegulations,
@@ -120,6 +127,11 @@ function TryoutLobby() {
     queryFn: listAttempts,
   });
 
+  const { data: entitlementsData } = useQuery({
+    queryKey: ["entitlements"],
+    queryFn: fetchEntitlements,
+  });
+
   const [seriesFilter, setSeriesFilter] = useState<
     "ALL" | BundleSeriesId | "AKBAR"
   >("ALL");
@@ -192,6 +204,8 @@ function TryoutLobby() {
           </Button>
         </div>
       </div>
+
+      <EntitlementBar />
 
       <Alert>
         <Keyboard />
@@ -368,6 +382,7 @@ function TryoutLobby() {
               inProgress={inProgress}
               lastDone={lastDone}
               durationMinutes={activeReg?.durationMinutes ?? 100}
+              entitlement={entitlementsData?.entitlement}
             />
           );
         })}
@@ -559,6 +574,14 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
   const [session, setSession] = useState<StartExamResponse | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [lockInfo, setLockInfo] = useState<{
+    message: string;
+    canUseQuota: boolean;
+    tryoutQuota: number;
+  } | null>(null);
+  const [consumeQuotaOnRetry, setConsumeQuotaOnRetry] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [paletteFilter, setPaletteFilter] = useState<TestCategory | "ALL">(
@@ -589,10 +612,13 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
     let active = true;
     setLoadingSession(true);
     setSessionError(null);
+    setLockInfo(null);
 
-    startExam({ packageId })
+    startExam({ packageId, consumeQuota: consumeQuotaOnRetry })
       .then((res) => {
         if (!active) return;
+        setConsumeQuotaOnRetry(false);
+        void queryClient.invalidateQueries({ queryKey: ["entitlements"] });
         setSession(res);
         setActiveAttemptId(res.attemptId);
 
@@ -645,6 +671,20 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
       })
       .catch((err) => {
         if (!active) return;
+        setConsumeQuotaOnRetry(false);
+        if (err instanceof ApiClientError && err.code === "PAYMENT_REQUIRED") {
+          const details =
+            err.details && typeof err.details === "object"
+              ? (err.details as { canUseQuota?: boolean; tryoutQuota?: number })
+              : {};
+          setLockInfo({
+            message: err.message,
+            canUseQuota: Boolean(details.canUseQuota),
+            tryoutQuota: Number(details.tryoutQuota ?? 0),
+          });
+          setLoadingSession(false);
+          return;
+        }
         setSessionError(
           err instanceof Error
             ? err.message
@@ -656,7 +696,14 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
     return () => {
       active = false;
     };
-  }, [packageId, briefingConfirmed, setActiveAttemptId]);
+  }, [
+    packageId,
+    briefingConfirmed,
+    setActiveAttemptId,
+    retryNonce,
+    consumeQuotaOnRetry,
+    queryClient,
+  ]);
 
   const submitMutation = useMutation({
     mutationFn: submitExam,
@@ -963,7 +1010,7 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
     );
   }
 
-  if (loadingSession || (!session && !sessionError)) {
+  if (loadingSession || (!session && !sessionError && !lockInfo)) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-20 w-full rounded-xl" />
@@ -971,6 +1018,78 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
           <Skeleton className="h-[480px] rounded-xl" />
           <Skeleton className="h-[480px] rounded-xl" />
         </div>
+      </div>
+    );
+  }
+
+  if (lockInfo) {
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+        <Card className="overflow-hidden rounded-2xl border-primary/25 shadow-sm">
+          <CardHeader className="hero-welcome-surface border-b pb-4">
+            <div className="flex items-center gap-2">
+              <Badge>
+                <Lock data-icon="inline-start" />
+                Paket Try Out Terkunci
+              </Badge>
+              {lockInfo.tryoutQuota > 0 && (
+                <Badge variant="secondary" className="font-mono tabular-nums">
+                  Kuota TO Tersedia: {lockInfo.tryoutQuota}
+                </Badge>
+              )}
+            </div>
+            <CardTitle className="mt-1 font-heading text-xl font-extrabold">
+              Buka Akses Paket Try Out Ini
+            </CardTitle>
+            <CardDescription className="text-sm">
+              {lockInfo.message}
+            </CardDescription>
+          </CardHeader>
+
+          <CardFooter className="flex flex-wrap gap-2.5 bg-muted/25 p-5">
+            {lockInfo.canUseQuota && (
+              <Button
+                type="button"
+                className="font-bold"
+                onClick={() => {
+                  setConsumeQuotaOnRetry(true);
+                  setRetryNonce((n) => n + 1);
+                }}
+              >
+                <Unlock data-icon="inline-start" />
+                Pakai 1 Kuota TO &amp; Mulai
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant={lockInfo.canUseQuota ? "outline" : "default"}
+              className="font-bold"
+              onClick={() => setCheckoutOpen(true)}
+            >
+              <Sparkles data-icon="inline-start" />
+              Ambil All-Access · Rp 99rb
+            </Button>
+            <Button asChild variant="outline" className="bg-card">
+              <Link to={`/tryout/detail/${packageId}`}>
+                Pilih Satuan / Bundling
+              </Link>
+            </Button>
+            <Button asChild variant="ghost">
+              <Link to="/tryout">Kembali ke Lobi</Link>
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <CheckoutDialog
+          open={checkoutOpen}
+          onOpenChange={setCheckoutOpen}
+          packageCode="ALL_ACCESS"
+          targetPackageId={packageId}
+          onActivated={() => {
+            setLockInfo(null);
+            setRetryNonce((n) => n + 1);
+          }}
+        />
       </div>
     );
   }

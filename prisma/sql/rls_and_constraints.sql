@@ -222,3 +222,52 @@ BEGIN
       USING ((SELECT current_setting('app.is_service_role', true)) = 'true');
   END IF;
 END $$;
+
+-- ============================================================================
+-- 4. SKEMA & RLS UNTUK TRYOUT PACKAGES, USER ENTITLEMENTS & TRANSACTIONS
+-- ============================================================================
+ALTER TABLE IF EXISTS tryout_packages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS user_entitlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS transactions ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_entitlements')
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_user_entitlements_non_negative') THEN
+    ALTER TABLE user_entitlements
+      ADD CONSTRAINT chk_user_entitlements_non_negative
+      CHECK (tryout_quota >= 0 AND drilling_quota >= 0);
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'transactions')
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_transactions_valid') THEN
+    ALTER TABLE transactions
+      ADD CONSTRAINT chk_transactions_valid
+      CHECK (
+        amount >= 0 AND
+        quota_granted >= 0 AND
+        drilling_quota_granted >= 0 AND
+        status IN ('pending', 'paid', 'expired', 'failed')
+      );
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'tryout_packages')
+     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'tryout_packages' AND policyname = 'tryout_packages_public_read') THEN
+    CREATE POLICY tryout_packages_public_read ON tryout_packages
+      FOR SELECT TO anon, authenticated USING (is_published = true);
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_entitlements')
+     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_entitlements' AND policyname = 'user_entitlements_owner_read') THEN
+    CREATE POLICY user_entitlements_owner_read ON user_entitlements
+      FOR SELECT TO authenticated
+      USING (user_id = (SELECT auth.uid()));
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'transactions')
+     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'transactions' AND policyname = 'transactions_owner_read') THEN
+    CREATE POLICY transactions_owner_read ON transactions
+      FOR SELECT TO authenticated
+      USING (user_id = (SELECT auth.uid()));
+  END IF;
+END $$;

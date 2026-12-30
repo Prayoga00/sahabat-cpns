@@ -9,8 +9,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { TryoutPartCard } from "@/app/components/TryoutPartCard";
 import {
+  fetchEntitlements,
   fetchPackages,
   fetchProfile,
   fetchRegulations,
@@ -58,6 +60,11 @@ export function TryoutBundlePage() {
   const { data: attempts = [] } = useQuery({
     queryKey: ["attempt-history"],
     queryFn: listAttempts,
+  });
+
+  const { data: entitlementsData } = useQuery({
+    queryKey: ["entitlements"],
+    queryFn: fetchEntitlements,
   });
 
   const { data: profile } = useQuery({
@@ -151,6 +158,8 @@ export function TryoutBundlePage() {
       </div>
 
       {/* Bundle Series Header Card */}
+      <EntitlementBar />
+
       <Card className="gap-0 overflow-hidden rounded-2xl border-primary/25 p-0 shadow-sm">
         <div className="hero-welcome-surface flex flex-col justify-between gap-5 p-5 sm:p-6 lg:flex-row lg:items-center">
           <div className="flex max-w-2xl flex-col gap-2.5">
@@ -261,6 +270,7 @@ export function TryoutBundlePage() {
                     lastDone={lastDone}
                     durationMinutes={durationMinutes}
                     compact
+                    entitlement={entitlementsData?.entitlement}
                   />
                 );
               })}

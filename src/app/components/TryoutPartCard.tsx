@@ -1,18 +1,25 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Clock,
   FileCheck2,
+  Info,
+  Lock,
   Play,
   RotateCcw,
   Timer,
+  Unlock,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { TryoutBriefingDialog } from "@/app/components/TryoutBriefingDialog";
 import {
   getBundleSeriesLabel,
   getTryoutModeLabel,
+  isPackageUnlockedForUser,
   type LocalAttemptSummary,
+  unlockTryoutPackage,
 } from "@/app/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +30,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import type { ExamPackageRecord } from "@/types/domain";
+import type { ExamPackageRecord, UserEntitlementRecord } from "@/types/domain";
 
 interface TryoutPartCardProps {
   pkg: ExamPackageRecord;
@@ -31,6 +38,7 @@ interface TryoutPartCardProps {
   lastDone?: LocalAttemptSummary;
   durationMinutes: number;
   compact?: boolean;
+  entitlement?: UserEntitlementRecord | null;
 }
 
 export function TryoutPartCard({
@@ -39,9 +47,36 @@ export function TryoutPartCard({
   lastDone,
   durationMinutes,
   compact = false,
+  entitlement,
 }: TryoutPartCardProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [briefingOpen, setBriefingOpen] = useState(false);
+
+  const isFreePkg = Boolean(pkg.isFree) || pkg.code === "SKD-2026-PART-01";
+  const isUnlocked = entitlement
+    ? isPackageUnlockedForUser(pkg, entitlement)
+    : isFreePkg;
+  const canClaimQuota = !isUnlocked && (entitlement?.tryoutQuota ?? 0) > 0;
+
+  const unlockMutation = useMutation({
+    mutationFn: () => unlockTryoutPackage({ packageId: pkg.id }),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ["entitlements"] });
+      void queryClient.invalidateQueries({ queryKey: ["analytics"] });
+      toast.success("Paket Try Out dibuka!", {
+        description: res.consumedQuota
+          ? `1 kuota TO dipakai. Sisa kuota TO: ${res.entitlement.tryoutQuota}.`
+          : "Akses paket terbuka.",
+      });
+      setBriefingOpen(true);
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal membuka akses paket"
+      );
+    },
+  });
 
   const headerSurfaceClass =
     pkg.bundleId === "BUNDLING_3"
@@ -64,9 +99,26 @@ export function TryoutPartCard({
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Badge className="bg-background/20 font-semibold text-inherit hover:bg-background/25">
-            {pkg.partNumber ? `Part ${pkg.partNumber}` : seriesBadgeText}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge className="bg-background/20 font-semibold text-inherit hover:bg-background/25">
+              {pkg.partNumber ? `Part ${pkg.partNumber}` : seriesBadgeText}
+            </Badge>
+            <Badge className="bg-background/20 text-[11px] font-semibold text-inherit hover:bg-background/25">
+              {isFreePkg ? (
+                "Gratis"
+              ) : isUnlocked ? (
+                <>
+                  <Unlock className="size-3" aria-hidden="true" />
+                  Terbuka
+                </>
+              ) : (
+                <>
+                  <Lock className="size-3" aria-hidden="true" />
+                  Terkunci
+                </>
+              )}
+            </Badge>
+          </div>
           <span className="font-mono text-xs opacity-90">{pkg.code}</span>
         </div>
 
@@ -148,7 +200,7 @@ export function TryoutPartCard({
         )}
       </CardContent>
 
-      <CardFooter className="mt-auto flex items-center gap-2.5 border-t bg-muted/30 p-4 sm:p-5">
+      <CardFooter className="mt-auto flex items-center gap-2 border-t bg-muted/30 p-4 sm:p-5">
         {inProgress ? (
           <Button
             type="button"
@@ -158,7 +210,7 @@ export function TryoutPartCard({
             <Play data-icon="inline-start" />
             Lanjutkan Sesi
           </Button>
-        ) : (
+        ) : isUnlocked ? (
           <Button
             type="button"
             className={cn(
@@ -176,7 +228,40 @@ export function TryoutPartCard({
             {lastDone ? "Ulangi Simulasi" : "Mulai Simulasi CAT"}
             <ArrowRight data-icon="inline-end" />
           </Button>
+        ) : canClaimQuota ? (
+          <Button
+            type="button"
+            disabled={unlockMutation.isPending}
+            className="min-h-10 flex-1 rounded-xl font-bold"
+            onClick={() => unlockMutation.mutate()}
+          >
+            <Unlock data-icon="inline-start" />
+            {unlockMutation.isPending ? "Membuka..." : "Pakai 1 Kuota TO"}
+          </Button>
+        ) : (
+          <Button
+            asChild
+            variant="secondary"
+            className="min-h-10 flex-1 rounded-xl font-bold"
+          >
+            <Link to={`/tryout/detail/${pkg.id}`}>
+              <Lock data-icon="inline-start" />
+              Buka Akses Paket
+            </Link>
+          </Button>
         )}
+
+        <Button
+          asChild
+          variant="outline"
+          size="icon"
+          className="size-10 shrink-0 rounded-xl bg-card"
+          aria-label={`Detail paket ${pkg.title}`}
+        >
+          <Link to={`/tryout/detail/${pkg.id}`}>
+            <Info />
+          </Link>
+        </Button>
 
         {lastDone && (
           <Button

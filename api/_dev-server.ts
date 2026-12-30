@@ -88,6 +88,18 @@ const server = createServer(async (req, res) => {
     '/api/drilling': drillingHandler,
   };
 
+  const packageResourceRoutes: Record<string, string> = {
+    '/api/create-transaction': 'create-transaction',
+    '/api/payment-webhook': 'payment-webhook',
+    '/api/entitlements': 'entitlements',
+    '/api/transactions': 'transactions',
+    '/api/unlock-package': 'unlock-package',
+  };
+  if (packageResourceRoutes[pathname]) {
+    query.resource = packageResourceRoutes[pathname];
+    routes[pathname] = packagesHandler;
+  }
+
   let handler = routes[pathname];
   if (!handler && pathname.startsWith('/api/analytics/')) {
     const attemptId = pathname.slice('/api/analytics/'.length);

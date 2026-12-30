@@ -174,7 +174,7 @@ export function CheckoutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-border/80 bg-card p-0 text-card-foreground shadow-xl sm:max-w-lg [&>[data-slot=dialog-close]]:top-3.5 [&>[data-slot=dialog-close]]:right-3.5">
+      <DialogContent className="flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-border/80 bg-card p-0 text-card-foreground shadow-xl sm:max-w-xl [&>[data-slot=dialog-close]]:top-3.5 [&>[data-slot=dialog-close]]:right-3.5">
         <DialogHeader className="shrink-0 border-b border-border/70 bg-primary/5 px-5 py-4 text-left dark:bg-primary/10 sm:px-6">
           <div className="flex flex-wrap items-center gap-2 pr-8">
             <Badge className="rounded-full">
@@ -398,12 +398,12 @@ export function CheckoutDialog({
           )}
         </div>
 
-        <DialogFooter className="mx-0 mb-0 shrink-0 gap-3 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:px-6 sm:py-5">
+        <DialogFooter className="mx-0 mb-0 shrink-0 flex-wrap gap-3 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:px-6 sm:py-5">
           {paidResult ? (
             <Button
               type="button"
               size="lg"
-              className="w-full rounded-xl px-6 pl-6 pr-6 font-bold sm:ml-auto sm:w-auto"
+              className="w-full rounded-xl px-6 font-bold sm:ml-auto sm:w-auto"
               onClick={() => onOpenChange(false)}
             >
               Selesai &amp; Mulai Belajar
@@ -414,7 +414,7 @@ export function CheckoutDialog({
                 type="button"
                 variant="outline"
                 size="lg"
-                className="rounded-xl bg-card px-5 font-semibold"
+                className="w-full rounded-xl bg-card px-5 font-semibold sm:w-auto"
                 onClick={() => onOpenChange(false)}
               >
                 Batal
@@ -423,7 +423,7 @@ export function CheckoutDialog({
                 type="button"
                 size="lg"
                 disabled={createMutation.isPending}
-                className="rounded-xl px-6 pl-5 pr-6 font-bold"
+                className="w-full rounded-xl px-5 font-bold sm:w-auto"
                 onClick={() => createMutation.mutate()}
               >
                 {createMutation.isPending ? (
@@ -440,35 +440,35 @@ export function CheckoutDialog({
               </Button>
             </>
           ) : (
-            <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex w-full flex-col-reverse flex-wrap gap-3 sm:flex-row sm:items-center sm:justify-between">
               <Button
                 asChild
                 type="button"
                 variant="outline"
                 size="lg"
-                className="rounded-xl bg-card px-5 pl-5 pr-5 font-semibold"
+                className="w-full rounded-xl bg-card px-5 font-semibold sm:w-auto"
               >
                 <a href={waHref} target="_blank" rel="noopener noreferrer">
                   <MessageCircle data-icon="inline-start" />
-                  Konfirmasi WA Admin
+                  Konfirmasi WA
                 </a>
               </Button>
               <Button
                 type="button"
                 size="lg"
                 disabled={confirmMutation.isPending}
-                className="rounded-xl px-6 pl-5 pr-6 font-bold"
+                className="w-full rounded-xl px-5 font-bold sm:w-auto"
                 onClick={() => confirmMutation.mutate()}
               >
                 {confirmMutation.isPending ? (
                   <>
                     <Spinner data-icon="inline-start" />
-                    Memverifikasi Pembayaran...
+                    Memverifikasi...
                   </>
                 ) : (
                   <>
                     <CheckCircle2 data-icon="inline-start" />
-                    Konfirmasi Bayar Lunas (QRIS)
+                    Konfirmasi Lunas (QRIS)
                   </>
                 )}
               </Button>

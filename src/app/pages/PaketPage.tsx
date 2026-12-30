@@ -7,10 +7,12 @@ import {
   Target,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  FLEXIBLE_TRYOUT_TIERS,
   PricingSection,
+  type FlexibleTierId,
   type PricingSelectionPayload,
 } from "@/app/components/PricingSection";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
@@ -32,6 +34,13 @@ export interface PaketPageProps {
 
 export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const tierParam = searchParams.get("tier");
+  const initialTierId: FlexibleTierId = FLEXIBLE_TRYOUT_TIERS.some(
+    (t) => t.id === tierParam
+  )
+    ? (tierParam as FlexibleTierId)
+    : "satuan-1";
   const [selectedPlan, setSelectedPlan] =
     useState<PricingSelectionPayload | null>(null);
 
@@ -61,6 +70,8 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
   const content = (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <PricingSection
+        key={initialTierId}
+        initialTierId={initialTierId}
         headingLevel={isAuthenticated ? "h2" : "h1"}
         onSelectPlan={handleSelectPlan}
         className="border border-slate-200/80 shadow-xs dark:border-slate-800"
@@ -108,7 +119,7 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
                   <span>
                     {selectedPlan.planId === "all-access"
                       ? "Mendapatkan akses seluruh paket Try Out, pembahasan lengkap, materi pembelajaran TIU terstruktur, dan drilling semua jenis soal TIU."
-                      : `Mendapatkan akses ${selectedPlan.tier?.packageCountLabel ?? "Paket Try Out CAT SKD"} lengkap dengan pembahasan per nomor serta analisis skor TWK, TIU, dan TKP.`}
+                      : `Mendapatkan akses ${selectedPlan.tier?.packageCountLabel ?? "Paket Try Out CAT SKD"} dan ${selectedPlan.tier?.drillingBenefit ?? "drilling soal"} lengkap dengan pembahasan per nomor serta analisis skor TWK, TIU, dan TKP.`}
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">

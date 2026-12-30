@@ -23,6 +23,7 @@ export interface FlexibleTryoutTier {
   id: FlexibleTierId;
   label: string;
   packageCountLabel: string;
+  drillingBenefit: string;
   priceDisplay: string;
   priceNumeric: number;
   helperNote: string;
@@ -34,36 +35,40 @@ export const FLEXIBLE_TRYOUT_TIERS: readonly FlexibleTryoutTier[] = [
     id: "satuan-1",
     label: "Satuan 1 Paket",
     packageCountLabel: "1 Paket Try Out pilihan",
+    drillingBenefit: "1x drilling soal",
     priceDisplay: "Rp 15.000",
     priceNumeric: 15000,
-    helperNote: "Pembelian satuan fleksibel (Rp 15.000/paket)",
+    helperNote: "Pembelian satuan fleksibel + 1x drilling soal",
     targetPath: "/tryout",
   },
   {
     id: "bundling-3",
     label: "Bundling 3 Paket",
     packageCountLabel: "3 Paket Try Out pilihan (Part 1–3)",
+    drillingBenefit: "12x drilling soal",
     priceDisplay: "Rp 15.000",
     priceNumeric: 15000,
-    helperNote: "Seri Bundling 3 TO SKD utuh 110 soal/paket",
+    helperNote: "Seri Bundling 3 TO SKD + bonus 12x drilling soal",
     targetPath: "/tryout/bundling/bundling-3-to-skd",
   },
   {
     id: "bundling-6",
     label: "Bundling 6 Paket",
     packageCountLabel: "6 Paket Try Out pilihan (Part 4–9)",
+    drillingBenefit: "30x drilling soal",
     priceDisplay: "Rp 30.000",
     priceNumeric: 30000,
-    helperNote: "Seri Bundling 6 TO SKD utuh 110 soal/paket",
+    helperNote: "Seri Bundling 6 TO SKD + bonus 30x drilling soal",
     targetPath: "/tryout/bundling/bundling-6-to-skd",
   },
   {
     id: "bundling-12",
     label: "Bundling 12 Paket",
     packageCountLabel: "12 Paket Try Out pilihan (Part 10–21)",
+    drillingBenefit: "Drilling soal sepuasnya",
     priceDisplay: "Rp 55.000",
     priceNumeric: 55000,
-    helperNote: "Seri Bundling 12 TO SKD intensif 110 soal/paket",
+    helperNote: "Seri Bundling 12 TO SKD + drilling soal sepuasnya",
     targetPath: "/tryout/bundling/bundling-12-to-skd",
   },
 ] as const;
@@ -321,6 +326,12 @@ export function PricingSection({
                     >
                       {activeTier.packageCountLabel}
                     </Badge>
+                    <Badge
+                      variant="outline"
+                      className="rounded-full border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-[#0B1E40] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      {activeTier.drillingBenefit}
+                    </Badge>
                   </div>
                   <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
                     {activeTier.helperNote}
@@ -335,6 +346,13 @@ export function PricingSection({
                       {activeTier.label}
                     </strong>
                     )
+                  </FeatureLine>
+                  <FeatureLine>
+                    Tambahan fitur{" "}
+                    <strong className="font-semibold text-[#0B1E40] dark:text-white">
+                      {activeTier.drillingBenefit}
+                    </strong>{" "}
+                    sesuai paket pilihan
                   </FeatureLine>
                   <FeatureLine>
                     <strong className="font-semibold text-[#0B1E40] dark:text-white">

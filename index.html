@@ -33,7 +33,7 @@
           <a href="#top" class="nav-pill__item is-active" aria-current="page">Beranda</a>
           <a href="#features" class="nav-pill__item">Fitur CAT</a>
           <a href="#smarter-way" class="nav-pill__item">Keunggulan</a>
-          <a href="#bundling" class="nav-pill__item">Seri Bundling</a>
+          <a href="#bundling" class="nav-pill__item">Paket &amp; Harga</a>
           <a href="#footer" class="nav-pill__item">Kontak</a>
         </nav>
 
@@ -54,7 +54,7 @@
           <a href="#top" class="mobile-drawer__link">Beranda</a>
           <a href="#features" class="mobile-drawer__link">Fitur CAT</a>
           <a href="#smarter-way" class="mobile-drawer__link">Keunggulan</a>
-          <a href="#bundling" class="mobile-drawer__link">Seri Bundling</a>
+          <a href="#bundling" class="mobile-drawer__link">Paket &amp; Harga</a>
           <a href="#kurikulum" class="mobile-drawer__link">Kurikulum 2026</a>
           <a href="#footer" class="mobile-drawer__link">Kontak</a>
         </nav>
@@ -452,144 +452,262 @@
         </div>
       </section>
 
-      <!-- BUNDLING / PAKET SECTION -->
+      <!-- BUNDLING / PRICING SECTION -->
       <section id="bundling" class="bundling-band page-section" aria-labelledby="bundling-heading">
-        <div class="container" style="display:flex;flex-direction:column;align-items:center;">
-          <div class="section-head-center" style="gap:14px;">
-            <h2 id="bundling-heading" class="section-title">
-              Pilih <span class="editorial-inline">Seri Bundling</span> Sesuai Target NIP Anda
+        <div id="pricing" class="container" style="display:flex;flex-direction:column;align-items:center;scroll-margin-top:5rem;">
+          <div class="section-head-center" style="gap:12px;">
+            <h2 id="bundling-heading" class="section-title" style="color:#0B1E40;">
+              Pilih Paket Belajar Sesuai Target Lolos CPNS
             </h2>
-            <p class="body-md" style="max-width:58ch;">
-              Setiap Part dalam paket bundling memuat simulasi SKD utuh 110 soal (30 TWK, 35 TIU, 45 TKP) lengkap dengan kunci dan pembahasan rinci.
+            <p class="body-md" style="max-width:60ch;color:#475569;">
+              Mulai dari simulasi gratis hingga akses penuh seluruh paket Try Out, pembahasan lengkap, dan drilling soal TIU.
             </p>
-
-            <div role="tablist" aria-label="Mode tampilan seri belajar" class="pill-tablist pill-tablist--white">
-              <button type="button" role="tab" id="tab-bundling" aria-selected="true" data-mode="bundling" class="pill-tab pill-tab--md mode-tab">Seri Bundling TO</button>
-              <button type="button" role="tab" id="tab-program" aria-selected="false" data-mode="program" class="pill-tab pill-tab--md mode-tab">Program Terpadu</button>
-            </div>
           </div>
 
           <div class="plans-grid">
-            <!-- Card 1: Bundling 3 TO -->
-            <article class="plan-card">
-              <div style="display:flex;flex-direction:column;gap:16px;">
-                <header style="display:flex;flex-direction:column;gap:4px;">
-                  <h3 class="title-lg" data-swap-title-a="Bundling 3 TO SKD" data-swap-title-b="Drilling Fokus SKD">Bundling 3 TO SKD</h3>
-                  <p class="body-md" data-swap-desc-a="Mengukur skor baseline awal dan membiasakan tempo 110 soal CAT BKN." data-swap-desc-b="Latihan per subtes TWK, TIU, dan TKP dengan 4 pilihan durasi waktu.">Mengukur skor baseline awal dan membiasakan tempo 110 soal CAT BKN.</p>
+            <!-- 1. Kartu Pertama: Coba Gratis -->
+            <article class="pricing-card">
+              <div style="display:flex;flex-direction:column;flex:1;">
+                <header class="pricing-card__head">
+                  <h3 class="pricing-card__title">Coba Gratis</h3>
+                  <p class="body-md" style="color:#475569;">Kenali alur simulasi CAT SKD sebelum mulai berlatih intensif.</p>
                 </header>
-                <div style="display:flex;align-items:baseline;gap:6px;">
-                  <span class="plan-figure" data-swap-fig-a="330 Soal" data-swap-fig-b="3.052 Soal">330 Soal</span>
-                  <span class="body-md" data-swap-unit-a="/ Part 1–3" data-swap-unit-b="/ 4 opsi timer">/ Part 1–3</span>
+
+                <div class="pricing-card__body">
+                  <div class="pricing-price-block">
+                    <span class="pricing-figure">Rp 0</span>
+                    <span class="pricing-label-blue">Gratis selamanya</span>
+                  </div>
+
+                  <ul class="pricing-list" aria-label="Fitur paket Coba Gratis">
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Gratis akses <strong>1 Paket Try Out khusus Paket Nomor 1</strong></span>
+                    </li>
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Simulasi sistem CAT dengan penghitung waktu asli</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Skor hasil ujian dan evaluasi ambang batas kelulusan</span>
+                    </li>
+                  </ul>
                 </div>
-                <ul class="check-list">
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>3 paket simulasi SKD penuh</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Komposisi resmi 30 TWK · 35 TIU · 45 TKP</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Pembahasan &amp; bobot TKP 5 ke 1</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Simpan progres otomatis per nomor</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Kalibrasi Umum &amp; Disabilitas Netra</span>
-                  </li>
-                </ul>
               </div>
-              <footer>
-                <a href="app/index.html#/tryout/bundling/bundling-3-to-skd" class="btn btn--subtle btn--full">Buka Bundling 3 TO</a>
+
+              <footer class="pricing-card__foot">
+                <a href="app/index.html#/tryout/019488a0-0005-7000-8000-000000000001" class="pricing-btn pricing-btn--outline">
+                  <span>Mulai TO Gratis</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+                </a>
               </footer>
             </article>
 
-            <!-- Card 2: Featured Dark Navy — Bundling 12 TO -->
-            <article class="plan-card plan-card--featured">
-              <div style="display:flex;flex-direction:column;gap:16px;">
-                <header style="display:flex;flex-direction:column;gap:4px;">
-                  <h3 class="title-lg" data-swap-title-a="Bundling 12 TO SKD" data-swap-title-b="Portal Penuh SKD 2026">Bundling 12 TO SKD</h3>
-                  <p class="body-md" data-swap-desc-a="Seri intensif 12 simulasi utuh untuk melatih konsistensi skor dan tempo di bawah 54 detik per soal." data-swap-desc-b="Kombinasi penuh 22 paket tryout CAT, 3.052 soal drilling, dan proyeksi 3x SKB.">Seri intensif 12 simulasi utuh untuk melatih konsistensi skor dan tempo di bawah 54 detik per soal.</p>
+            <!-- 2. Kartu Kedua: Paket Try Out Fleksibel dengan Selector Interaktif -->
+            <article class="pricing-card">
+              <div style="display:flex;flex-direction:column;flex:1;">
+                <header class="pricing-card__head">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <h3 class="pricing-card__title">Paket Try Out</h3>
+                    <span class="pricing-badge-flex">Fleksibel</span>
+                  </div>
+                  <p class="body-md" style="color:#475569;">Pilih pembelian satuan atau bundling paket sesuai kebutuhan latihan.</p>
                 </header>
-                <div style="display:flex;align-items:baseline;gap:6px;">
-                  <span class="plan-figure" data-swap-fig-a="1.320 Soal" data-swap-fig-b="22 Paket CAT">1.320 Soal</span>
-                  <span class="body-md" data-swap-unit-a="/ Part 10–21" data-swap-unit-b="/ Tryout lengkap">/ Part 10–21</span>
+
+                <div class="pricing-card__body">
+                  <div class="tier-selector-wrap">
+                    <span id="hp-tier-group-label" class="label-md" style="color:#475569;">Pilih opsi paket Try Out:</span>
+                    <div role="radiogroup" aria-labelledby="hp-tier-group-label" class="tier-selector">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="true"
+                        class="tier-pill"
+                        data-tier-id="satuan-1"
+                        data-label="Satuan 1 Paket"
+                        data-price="Rp 15.000"
+                        data-count="1 Paket Try Out pilihan"
+                        data-drilling="1x drilling soal"
+                        data-note="Pembelian satuan fleksibel + 1x drilling soal"
+                      >
+                        <svg class="tier-pill__check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span>Satuan 1 Paket</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        class="tier-pill"
+                        data-tier-id="bundling-3"
+                        data-label="Bundling 3 Paket"
+                        data-price="Rp 15.000"
+                        data-count="3 Paket Try Out pilihan (Part 1–3)"
+                        data-drilling="12x drilling soal"
+                        data-note="Seri Bundling 3 TO SKD + bonus 12x drilling soal"
+                      >
+                        <svg class="tier-pill__check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span>Bundling 3 Paket</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        class="tier-pill"
+                        data-tier-id="bundling-6"
+                        data-label="Bundling 6 Paket"
+                        data-price="Rp 30.000"
+                        data-count="6 Paket Try Out pilihan (Part 4–9)"
+                        data-drilling="30x drilling soal"
+                        data-note="Seri Bundling 6 TO SKD + bonus 30x drilling soal"
+                      >
+                        <svg class="tier-pill__check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span>Bundling 6 Paket</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked="false"
+                        class="tier-pill"
+                        data-tier-id="bundling-12"
+                        data-label="Bundling 12 Paket"
+                        data-price="Rp 55.000"
+                        data-count="12 Paket Try Out pilihan (Part 10–21)"
+                        data-drilling="Drilling soal sepuasnya"
+                        data-note="Seri Bundling 12 TO SKD + drilling soal sepuasnya"
+                      >
+                        <svg class="tier-pill__check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span>Bundling 12 Paket</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="pricing-price-block" aria-live="polite">
+                    <span id="hp-tier-price" class="pricing-figure">Rp 15.000</span>
+                    <div class="pricing-chips">
+                      <span id="hp-tier-count" class="pricing-chip">1 Paket Try Out pilihan</span>
+                      <span id="hp-tier-drilling" class="pricing-chip pricing-chip--drilling">1x drilling soal</span>
+                    </div>
+                    <p id="hp-tier-note" class="pricing-note-muted">Pembelian satuan fleksibel + 1x drilling soal</p>
+                  </div>
+
+                  <ul class="pricing-list" aria-label="Fitur Paket Try Out">
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Akses paket Try Out CAT SKD sesuai jumlah pilihan (<strong id="hp-tier-inline-label">Satuan 1 Paket</strong>)</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Tambahan fitur <strong id="hp-tier-inline-drilling">1x drilling soal</strong> sesuai paket pilihan</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span><strong>Pembahasan lengkap</strong> setiap nomor soal Try Out</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Analisis skor terperinci untuk subtes TWK, TIU, dan TKP</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Paket lainnya tetap dapat dibeli terpisah seharga <strong>Rp 15.000 per paket</strong></span>
+                    </li>
+                  </ul>
                 </div>
-                <ul class="check-list">
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>12 simulasi SKD penuh tanpa duplikasi</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Grafik progres skor antar Part</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Evaluasi topik paling lemah</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Proyeksi peluang 3x kuota SKB</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Riwayat skor pertama vs terbaru</span>
-                  </li>
-                </ul>
               </div>
-              <footer>
-                <a href="app/index.html#/tryout/bundling/bundling-12-to-skd" class="btn btn--accent btn--full">Buka Bundling 12 TO</a>
+
+              <footer class="pricing-card__foot">
+                <a id="hp-tier-cta" href="app/index.html#/paket" class="pricing-btn pricing-btn--soft">
+                  <span>Pilih Paket TO</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+                </a>
               </footer>
             </article>
 
-            <!-- Card 3: Bundling 6 TO -->
-            <article class="plan-card">
-              <div style="display:flex;flex-direction:column;gap:16px;">
-                <header style="display:flex;flex-direction:column;gap:4px;">
-                  <h3 class="title-lg" data-swap-title-a="Bundling 6 TO SKD" data-swap-title-b="26 Modul &amp; Cheatsheet">Bundling 6 TO SKD</h3>
-                  <p class="body-md" data-swap-desc-a="Menguji ketahanan konsentrasi dan akurasi di seluruh variasi soal TWK, TIU, dan TKP." data-swap-desc-b="Ringkasan konsep, tabel tangga skor, dan mini-quiz per sub-topik SKD 2026.">Menguji ketahanan konsentrasi dan akurasi di seluruh variasi soal TWK, TIU, dan TKP.</p>
+            <!-- 3. Kartu Ketiga: Paket Lengkap All-Access (Unggulan) -->
+            <article class="pricing-card pricing-card--featured-blue">
+              <div style="display:flex;flex-direction:column;flex:1;">
+                <header class="pricing-card__head pricing-card__head--blue">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <span class="pricing-badge-main">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path></svg>
+                      <span>Rekomendasi Utama</span>
+                    </span>
+                    <span style="font-size:12px;font-weight:700;color:#1D4ED8;">All-Access</span>
+                  </div>
+                  <h3 class="pricing-card__title" style="font-weight:800;">Paket Lengkap All-Access</h3>
+                  <p class="body-md" style="color:#475569;">Akses menyeluruh untuk persiapan maksimal menghadapi seleksi CPNS.</p>
                 </header>
-                <div style="display:flex;align-items:baseline;gap:6px;">
-                  <span class="plan-figure" data-swap-fig-a="660 Soal" data-swap-fig-b="26 Modul">660 Soal</span>
-                  <span class="body-md" data-swap-unit-a="/ Part 4–9" data-swap-unit-b="/ TWK·TIU·TKP">/ Part 4–9</span>
+
+                <div class="pricing-card__body">
+                  <div class="pricing-price-block">
+                    <span class="pricing-figure">Rp 99.000</span>
+                    <span class="pricing-label-blue" style="color:#1D4ED8;">Sekali bayar, akses penuh</span>
+                  </div>
+
+                  <ul class="pricing-list" aria-label="Fitur Paket Lengkap All-Access">
+                    <li>
+                      <span class="pricing-check pricing-check--solid" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span><strong>Akses semua Paket Try Out</strong> tanpa batas pilihan paket</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check pricing-check--solid" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span><strong>Pembahasan lengkap</strong> untuk seluruh paket Try Out</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check pricing-check--solid" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span><strong>Drilling semua jenis soal TIU</strong> meliputi Verbal, Numerik, dan Figural</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check pricing-check--solid" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span><strong>Materi pembelajaran TIU</strong> terstruktur per sub-topik</span>
+                    </li>
+                    <li>
+                      <span class="pricing-check pricing-check--solid" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      </span>
+                      <span>Bebas mengulang latihan soal dan pembahasan kapan saja</span>
+                    </li>
+                  </ul>
                 </div>
-                <ul class="check-list">
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>6 paket tryout CAT standar BKN</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Distribusi adil tiap sub-topik TWK/TKP</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Soal figural &amp; matriks resmi TIU</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Filter pembahasan salah &amp; di bawah 5</span>
-                  </li>
-                  <li>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Siap dikerjakan berurutan kapan saja</span>
-                  </li>
-                </ul>
               </div>
-              <footer>
-                <a href="app/index.html#/tryout/bundling/bundling-6-to-skd" class="btn btn--subtle btn--full">Buka Bundling 6 TO</a>
+
+              <footer class="pricing-card__foot">
+                <a href="app/index.html#/paket" class="pricing-btn pricing-btn--solid">
+                  <span>Ambil Paket Lengkap</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+                </a>
               </footer>
             </article>
           </div>
 
-          <div style="margin-top:28px;text-align:center;">
-            <a href="app/index.html#/paket" class="btn btn--primary">Lihat Rincian Harga &amp; Paket Lengkap</a>
+          <div class="pricing-footnote">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>
+            <span>Akses paket aktif secara otomatis setelah pembayaran terkonfirmasi.</span>
           </div>
         </div>
       </section>
@@ -718,7 +836,7 @@
             <a href="#top">Beranda</a>
             <a href="#features">Fitur CAT</a>
             <a href="#smarter-way">Keunggulan</a>
-            <a href="#bundling">Seri Bundling</a>
+            <a href="#bundling">Paket &amp; Harga</a>
           </div>
 
           <div class="footer-links">
@@ -813,23 +931,50 @@
         });
       });
 
-      // Bundling section mode toggle (Seri Bundling TO <-> Program Terpadu)
-      bindTablist('.mode-tab', (btn) => {
-        const isProgram = btn.getAttribute('data-mode') === 'program';
-        const attrKey = isProgram ? 'b' : 'a';
-        document.querySelectorAll('[data-swap-title-a]').forEach((el) => {
-          el.textContent = el.getAttribute(`data-swap-title-${attrKey}`) || '';
+      // Interactive homepage pricing tier selector (Satuan 1 / Bundling 3 / 6 / 12 Paket + Drilling quota)
+      const tierPills = Array.from(document.querySelectorAll('.tier-pill'));
+      const hpPrice = document.getElementById('hp-tier-price');
+      const hpCount = document.getElementById('hp-tier-count');
+      const hpDrilling = document.getElementById('hp-tier-drilling');
+      const hpNote = document.getElementById('hp-tier-note');
+      const hpInlineLabel = document.getElementById('hp-tier-inline-label');
+      const hpInlineDrilling = document.getElementById('hp-tier-inline-drilling');
+      const hpTierCta = document.getElementById('hp-tier-cta');
+
+      if (tierPills.length) {
+        const selectTier = (pill) => {
+          tierPills.forEach((p) => p.setAttribute('aria-checked', p === pill ? 'true' : 'false'));
+          const tierId = pill.getAttribute('data-tier-id') || 'satuan-1';
+          const label = pill.getAttribute('data-label') || '';
+          const price = pill.getAttribute('data-price') || '';
+          const count = pill.getAttribute('data-count') || '';
+          const drilling = pill.getAttribute('data-drilling') || '';
+          const note = pill.getAttribute('data-note') || '';
+
+          if (hpPrice) hpPrice.textContent = price;
+          if (hpCount) hpCount.textContent = count;
+          if (hpDrilling) hpDrilling.textContent = drilling;
+          if (hpNote) hpNote.textContent = note;
+          if (hpInlineLabel) hpInlineLabel.textContent = label;
+          if (hpInlineDrilling) hpInlineDrilling.textContent = drilling.toLowerCase();
+          if (hpTierCta) hpTierCta.setAttribute('href', `app/index.html#/paket?tier=${encodeURIComponent(tierId)}`);
+        };
+
+        tierPills.forEach((pill, idx) => {
+          pill.addEventListener('click', () => selectTier(pill));
+          pill.addEventListener('keydown', (e) => {
+            let nextIdx = idx;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % tierPills.length;
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + tierPills.length) % tierPills.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = tierPills.length - 1;
+            else return;
+            e.preventDefault();
+            tierPills[nextIdx].focus();
+            selectTier(tierPills[nextIdx]);
+          });
         });
-        document.querySelectorAll('[data-swap-desc-a]').forEach((el) => {
-          el.textContent = el.getAttribute(`data-swap-desc-${attrKey}`) || '';
-        });
-        document.querySelectorAll('[data-swap-fig-a]').forEach((el) => {
-          el.textContent = el.getAttribute(`data-swap-fig-${attrKey}`) || '';
-        });
-        document.querySelectorAll('[data-swap-unit-a]').forEach((el) => {
-          el.textContent = el.getAttribute(`data-swap-unit-${attrKey}`) || '';
-        });
-      });
+      }
 
       // 4. Footer newsletter validation & clear confirmation state
       const nlForm = document.getElementById('newsletter-form');

@@ -174,9 +174,9 @@ export function CheckoutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg">
-        <DialogHeader className="border-b px-5 py-4">
-          <div className="flex flex-wrap items-center gap-2">
+      <DialogContent className="flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-border/80 bg-card p-0 text-card-foreground shadow-xl sm:max-w-lg [&>[data-slot=dialog-close]]:top-3.5 [&>[data-slot=dialog-close]]:right-3.5">
+        <DialogHeader className="shrink-0 border-b border-border/70 bg-primary/5 px-5 py-4 text-left dark:bg-primary/10 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 pr-8">
             <Badge className="rounded-full">
               {spec.grantAllAccess ? (
                 <>
@@ -190,31 +190,38 @@ export function CheckoutDialog({
                 </>
               )}
             </Badge>
-            <Badge variant="outline" className="font-mono text-xs tabular-nums">
+            <Badge
+              variant="outline"
+              className="bg-background/90 font-mono text-xs font-bold tabular-nums"
+            >
               {spec.priceDisplay}
             </Badge>
           </div>
-          <DialogTitle className="mt-1 font-heading text-lg font-extrabold text-foreground">
+          <DialogTitle className="mt-1.5 font-heading text-lg font-extrabold tracking-tight text-foreground sm:text-xl">
             {spec.name}
           </DialogTitle>
-          <DialogDescription className="text-xs leading-relaxed">
+          <DialogDescription className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
             {spec.description}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
-          <div className="grid grid-cols-2 gap-2.5 rounded-xl border bg-muted/35 p-3 text-xs">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground">Hak Akses Try Out</span>
-              <span className="font-semibold text-foreground">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="rounded-xl border border-border/80 bg-muted/40 px-3.5 py-3">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Hak Akses Try Out
+              </span>
+              <div className="mt-1 text-sm font-bold leading-snug text-foreground">
                 {spec.packageCountLabel}
-              </span>
+              </div>
             </div>
-            <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground">Bonus Drilling</span>
-              <span className="font-semibold text-foreground">
-                {spec.drillingLabel}
+            <div className="rounded-xl border border-border/80 bg-muted/40 px-3.5 py-3">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Bonus Drilling
               </span>
+              <div className="mt-1 text-sm font-bold leading-snug text-foreground">
+                {spec.drillingLabel}
+              </div>
             </div>
           </div>
 
@@ -227,13 +234,13 @@ export function CheckoutDialog({
                 <h3 className="font-heading text-base font-bold text-foreground">
                   Pembayaran Berhasil Dikonfirmasi
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Order{" "}
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Pesanan{" "}
                   <span className="font-mono font-semibold text-foreground">
                     {paidResult.transaction.orderId}
                   </span>{" "}
-                  berstatus <strong>PAID</strong>. Hak akses Anda telah diperbarui
-                  secara otomatis.
+                  telah lunas. Hak akses paket belajar Anda langsung aktif
+                  otomatis.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
@@ -252,63 +259,82 @@ export function CheckoutDialog({
             </div>
           ) : !invoice ? (
             <div className="flex flex-col gap-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Pilih Metode Pembayaran
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Pilih Metode Pembayaran
+                </span>
+                <span className="text-xs font-semibold text-foreground tabular-nums">
+                  Total: {spec.priceDisplay}
+                </span>
+              </div>
+
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("qris_static_sim")}
-                  className={`flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors ${
+                  aria-pressed={paymentMethod === "qris_static_sim"}
+                  className={`flex min-h-24 flex-col justify-between gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     paymentMethod === "qris_static_sim"
                       ? "border-primary bg-primary/[0.06] ring-1 ring-inset ring-primary"
-                      : "bg-card hover:bg-muted/40"
+                      : "border-border/80 bg-card hover:bg-muted/40"
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-                    <QrCode className="size-4 text-primary" aria-hidden="true" />
-                    QRIS Otomatis
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    Scan QRIS dengan simulasi konfirmasi webhook instan.
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-bold text-foreground">
+                      <QrCode className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                      QRIS Instan
+                    </span>
+                    {paymentMethod === "qris_static_sim" && (
+                      <Badge className="h-5 px-2 text-[10px]">Dipilih</Badge>
+                    )}
+                  </div>
+                  <span className="text-xs leading-relaxed text-muted-foreground">
+                    Scan lewat GoPay, OVO, DANA, ShopeePay, atau Mobile Banking.
                   </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("manual_qris_wa")}
-                  className={`flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors ${
+                  aria-pressed={paymentMethod === "manual_qris_wa"}
+                  className={`flex min-h-24 flex-col justify-between gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     paymentMethod === "manual_qris_wa"
                       ? "border-primary bg-primary/[0.06] ring-1 ring-inset ring-primary"
-                      : "bg-card hover:bg-muted/40"
+                      : "border-border/80 bg-card hover:bg-muted/40"
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-                    <MessageCircle
-                      className="size-4 text-success"
-                      aria-hidden="true"
-                    />
-                    QRIS Statis + WA
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    0% potongan admin &amp; verifikasi cepat melalui admin.
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-bold text-foreground">
+                      <MessageCircle
+                        className="size-4 shrink-0 text-success"
+                        aria-hidden="true"
+                      />
+                      QRIS + WA Admin
+                    </span>
+                    {paymentMethod === "manual_qris_wa" && (
+                      <Badge className="h-5 px-2 text-[10px]">Dipilih</Badge>
+                    )}
+                  </div>
+                  <span className="text-xs leading-relaxed text-muted-foreground">
+                    Tanpa biaya tambahan &amp; konfirmasi bukti transfer via
+                    WhatsApp admin.
                   </span>
                 </button>
               </div>
 
-              <div className="flex items-start gap-2 rounded-xl border border-dashed bg-muted/25 p-3 text-xs text-muted-foreground">
+              <div className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
                 <ShieldCheck
                   className="mt-0.5 size-4 shrink-0 text-primary"
                   aria-hidden="true"
                 />
                 <span>
-                  Akses paket aktif secara otomatis setelah webhook pembayaran
-                  terkonfirmasi lunas di database Supabase.
+                  Akses paket belajar langsung aktif otomatis setelah pembayaran
+                  berhasil diverifikasi.
                 </span>
               </div>
             </div>
           ) : (
-            <div className="flex flex-col gap-4 rounded-2xl border bg-muted/25 p-4">
+            <div className="flex flex-col gap-4 rounded-2xl border border-border/80 bg-muted/25 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -365,18 +391,18 @@ export function CheckoutDialog({
                   <strong className="font-mono text-foreground tabular-nums">
                     {spec.priceDisplay}
                   </strong>{" "}
-                  · Pindai QRIS atau uji konfirmasi otomatis di bawah.
+                  · Pindai QRIS atau selesaikan verifikasi pembayaran di bawah.
                 </p>
               </div>
             </div>
           )}
         </div>
 
-        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/25 px-5 py-3.5">
+        <DialogFooter className="mx-0 mb-0 shrink-0 gap-2.5 rounded-b-2xl border-t border-border/70 bg-muted/30 px-5 py-4 sm:px-6 sm:py-4">
           {paidResult ? (
             <Button
               type="button"
-              className="w-full sm:w-auto sm:ml-auto"
+              className="min-h-10 w-full rounded-xl px-5 font-bold sm:ml-auto sm:w-auto"
               onClick={() => onOpenChange(false)}
             >
               Selesai &amp; Mulai Belajar
@@ -386,6 +412,7 @@ export function CheckoutDialog({
               <Button
                 type="button"
                 variant="outline"
+                className="min-h-10 rounded-xl bg-card px-4 font-semibold"
                 onClick={() => onOpenChange(false)}
               >
                 Batal
@@ -393,6 +420,7 @@ export function CheckoutDialog({
               <Button
                 type="button"
                 disabled={createMutation.isPending}
+                className="min-h-10 rounded-xl px-5 font-bold"
                 onClick={() => createMutation.mutate()}
               >
                 {createMutation.isPending ? (
@@ -409,8 +437,13 @@ export function CheckoutDialog({
               </Button>
             </>
           ) : (
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <Button asChild type="button" variant="outline" size="sm">
+            <div className="flex w-full flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                asChild
+                type="button"
+                variant="outline"
+                className="min-h-10 rounded-xl bg-card px-4 font-semibold"
+              >
                 <a href={waHref} target="_blank" rel="noopener noreferrer">
                   <MessageCircle data-icon="inline-start" />
                   Konfirmasi WA Admin
@@ -419,17 +452,18 @@ export function CheckoutDialog({
               <Button
                 type="button"
                 disabled={confirmMutation.isPending}
+                className="min-h-10 rounded-xl px-5 font-bold"
                 onClick={() => confirmMutation.mutate()}
               >
                 {confirmMutation.isPending ? (
                   <>
                     <Spinner data-icon="inline-start" />
-                    Memverifikasi Webhook...
+                    Memverifikasi Pembayaran...
                   </>
                 ) : (
                   <>
                     <CheckCircle2 data-icon="inline-start" />
-                    Simulasi Bayar Lunas (QRIS)
+                    Konfirmasi Bayar Lunas (QRIS)
                   </>
                 )}
               </Button>

@@ -15,6 +15,7 @@ import { FormationsPage } from "@/app/pages/FormationsPage";
 import { LoginPage } from "@/app/pages/LoginPage";
 import { MateriPage } from "@/app/pages/MateriPage";
 import { OnboardingPage } from "@/app/pages/OnboardingPage";
+import { PaketPage } from "@/app/pages/PaketPage";
 import { TryoutBundlePage } from "@/app/pages/TryoutBundlePage";
 import { TryoutHistoryPage } from "@/app/pages/TryoutHistoryPage";
 import { TryoutPage } from "@/app/pages/TryoutPage";
@@ -137,6 +138,36 @@ function PortalAuthGuard({ children }: { children: ReactNode }) {
   return <AppLayout>{children}</AppLayout>;
 }
 
+function OptionalPortalPricingRoute() {
+  const { data: session, isLoading } = useQuery({
+    queryKey: ["auth-session"],
+    queryFn: fetchCurrentSession,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center gap-3 p-6">
+        <Spinner className="size-6 text-primary" />
+        <p className="text-sm font-medium text-muted-foreground">
+          Memuat halaman paket belajar...
+        </p>
+      </div>
+    );
+  }
+
+  if (session?.authenticated) {
+    return (
+      <AppLayout>
+        <PaketPage isAuthenticated />
+      </AppLayout>
+    );
+  }
+
+  return <PaketPage isAuthenticated={false} />;
+}
+
 export function App() {
   return (
     <ThemeProvider
@@ -151,6 +182,8 @@ export function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<LoginPage />} />
+              <Route path="/paket" element={<OptionalPortalPricingRoute />} />
+              <Route path="/pricing" element={<OptionalPortalPricingRoute />} />
               <Route
                 path="/*"
                 element={

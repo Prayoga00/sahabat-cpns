@@ -183,9 +183,14 @@ function TryoutLobby() {
           </p>
         </div>
 
-        <Button asChild variant="outline" className="min-h-10 shrink-0">
-          <Link to="/onboarding">Ubah Kalibrasi Jalur</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button asChild variant="secondary" className="min-h-10 shrink-0">
+            <Link to="/paket">Paket &amp; Harga</Link>
+          </Button>
+          <Button asChild variant="outline" className="min-h-10 shrink-0">
+            <Link to="/onboarding">Ubah Kalibrasi Jalur</Link>
+          </Button>
+        </div>
       </div>
 
       <Alert>

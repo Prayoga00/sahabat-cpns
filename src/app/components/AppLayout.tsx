@@ -6,6 +6,7 @@ import {
   Building2,
   ChevronDown,
   Compass,
+  CreditCard,
   FileText,
   History,
   Layers,
@@ -103,6 +104,12 @@ const NAV_ITEMS = [
     icon: Compass,
     match: ["/onboarding"],
   },
+  {
+    to: "/paket",
+    label: "Paket Belajar",
+    icon: CreditCard,
+    match: ["/paket", "/pricing"],
+  },
 ] as const;
 
 function getPageHeaderMeta(pathname: string): {
@@ -173,6 +180,12 @@ function getPageHeaderMeta(pathname: string): {
     return {
       eyebrow: "REGULASI • KEPMENPAN-RB 2026",
       title: "Kalibrasi Jalur",
+    };
+  }
+  if (pathname.startsWith("/paket") || pathname.startsWith("/pricing")) {
+    return {
+      eyebrow: "AKSES & BUNDLING • SAHABAT CPNS",
+      title: "Paket Belajar & Harga",
     };
   }
   return {

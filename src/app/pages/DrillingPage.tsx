@@ -1423,9 +1423,9 @@ function DrillingConfigurator({
 
       {/* Modal Upgrade / Preview Gratis ketika kuota drilling habis */}
       <Dialog open={upgradeOpen} onOpenChange={setUpgradeOpen}>
-        <DialogContent className="rounded-2xl sm:max-w-lg">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
+        <DialogContent className="flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-border/80 bg-card p-0 text-card-foreground shadow-xl sm:max-w-lg [&>[data-slot=dialog-close]]:top-3.5 [&>[data-slot=dialog-close]]:right-3.5">
+          <DialogHeader className="shrink-0 border-b border-border/70 bg-primary/5 px-5 py-4 text-left dark:bg-primary/10 sm:px-6">
+            <div className="flex items-center gap-2 pr-8">
               <Badge>
                 <Lock data-icon="inline-start" />
                 Kuota Drilling Habis
@@ -1441,14 +1441,14 @@ function DrillingConfigurator({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-2.5">
+          <div className="grid gap-2.5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
             <button
               type="button"
               onClick={() => {
                 setUpgradeOpen(false);
                 setCheckoutCode("ALL_ACCESS");
               }}
-              className="flex items-center justify-between rounded-xl border-2 border-primary bg-primary/[0.06] p-3.5 text-left transition-colors hover:bg-primary/10"
+              className="flex items-center justify-between gap-3 rounded-xl border-2 border-primary bg-primary/[0.06] p-3.5 text-left transition-colors hover:bg-primary/10"
             >
               <div>
                 <div className="text-sm font-bold text-foreground">
@@ -1458,7 +1458,7 @@ function DrillingConfigurator({
                   Semua TO + Pembahasan + Materi TIU + Drilling sepuasnya
                 </div>
               </div>
-              <span className="font-mono text-sm font-extrabold text-primary tabular-nums">
+              <span className="shrink-0 font-mono text-sm font-extrabold text-primary tabular-nums">
                 Rp 99.000
               </span>
             </button>
@@ -1469,7 +1469,7 @@ function DrillingConfigurator({
                 setUpgradeOpen(false);
                 setCheckoutCode("BUNDLING_12");
               }}
-              className="flex items-center justify-between rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary"
+              className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary"
             >
               <div>
                 <div className="text-sm font-bold text-foreground">
@@ -1479,7 +1479,7 @@ function DrillingConfigurator({
                   12 Kuota TO + Pembahasan + Drilling soal tanpa batas
                 </div>
               </div>
-              <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+              <span className="shrink-0 font-mono text-sm font-bold text-foreground tabular-nums">
                 Rp 55.000
               </span>
             </button>
@@ -1490,7 +1490,7 @@ function DrillingConfigurator({
                 setUpgradeOpen(false);
                 setCheckoutCode("BUNDLING_3");
               }}
-              className="flex items-center justify-between rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary"
+              className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3.5 text-left transition-colors hover:border-primary"
             >
               <div>
                 <div className="text-sm font-bold text-foreground">
@@ -1500,16 +1500,18 @@ function DrillingConfigurator({
                   3 Kuota TO + Bonus 12x sesi drilling soal
                 </div>
               </div>
-              <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+              <span className="shrink-0 font-mono text-sm font-bold text-foreground tabular-nums">
                 Rp 15.000
               </span>
             </button>
           </div>
 
-          <DialogFooter className="flex flex-wrap gap-2 sm:justify-between">
+          <DialogFooter className="mx-0 mb-0 shrink-0 gap-3 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:justify-between sm:px-6 sm:py-5">
             <Button
               type="button"
               variant="outline"
+              size="lg"
+              className="rounded-xl bg-card px-5 font-semibold"
               onClick={() => handleLaunch(true)}
             >
               <Sparkles data-icon="inline-start" />
@@ -1518,6 +1520,8 @@ function DrillingConfigurator({
             <Button
               type="button"
               variant="ghost"
+              size="lg"
+              className="rounded-xl px-5 font-semibold"
               onClick={() => setUpgradeOpen(false)}
             >
               Tutup

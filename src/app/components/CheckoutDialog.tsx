@@ -398,11 +398,12 @@ export function CheckoutDialog({
           )}
         </div>
 
-        <DialogFooter className="mx-0 mb-0 shrink-0 gap-2.5 rounded-b-2xl border-t border-border/70 bg-muted/30 px-5 py-4 sm:px-6 sm:py-4">
+        <DialogFooter className="mx-0 mb-0 shrink-0 gap-3 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:px-6 sm:py-5">
           {paidResult ? (
             <Button
               type="button"
-              className="min-h-10 w-full rounded-xl px-5 font-bold sm:ml-auto sm:w-auto"
+              size="lg"
+              className="w-full rounded-xl px-6 pl-6 pr-6 font-bold sm:ml-auto sm:w-auto"
               onClick={() => onOpenChange(false)}
             >
               Selesai &amp; Mulai Belajar
@@ -412,15 +413,17 @@ export function CheckoutDialog({
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-10 rounded-xl bg-card px-4 font-semibold"
+                size="lg"
+                className="rounded-xl bg-card px-5 font-semibold"
                 onClick={() => onOpenChange(false)}
               >
                 Batal
               </Button>
               <Button
                 type="button"
+                size="lg"
                 disabled={createMutation.isPending}
-                className="min-h-10 rounded-xl px-5 font-bold"
+                className="rounded-xl px-6 pl-5 pr-6 font-bold"
                 onClick={() => createMutation.mutate()}
               >
                 {createMutation.isPending ? (
@@ -437,12 +440,13 @@ export function CheckoutDialog({
               </Button>
             </>
           ) : (
-            <div className="flex w-full flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <Button
                 asChild
                 type="button"
                 variant="outline"
-                className="min-h-10 rounded-xl bg-card px-4 font-semibold"
+                size="lg"
+                className="rounded-xl bg-card px-5 pl-5 pr-5 font-semibold"
               >
                 <a href={waHref} target="_blank" rel="noopener noreferrer">
                   <MessageCircle data-icon="inline-start" />
@@ -451,8 +455,9 @@ export function CheckoutDialog({
               </Button>
               <Button
                 type="button"
+                size="lg"
                 disabled={confirmMutation.isPending}
-                className="min-h-10 rounded-xl px-5 font-bold"
+                className="rounded-xl px-6 pl-5 pr-6 font-bold"
                 onClick={() => confirmMutation.mutate()}
               >
                 {confirmMutation.isPending ? (

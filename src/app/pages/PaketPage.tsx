@@ -109,11 +109,11 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
           if (!open) setSelectedPlan(null);
         }}
       >
-        <DialogContent className="sm:max-w-lg rounded-2xl">
+        <DialogContent className="flex max-h-[92dvh] w-full flex-col gap-0 overflow-hidden rounded-2xl border-border/80 bg-card p-0 text-card-foreground shadow-xl sm:max-w-lg [&>[data-slot=dialog-close]]:top-3.5 [&>[data-slot=dialog-close]]:right-3.5">
           {selectedPlan && (
             <>
-              <DialogHeader className="gap-2">
-                <div className="flex items-center gap-2">
+              <DialogHeader className="shrink-0 gap-2 border-b border-border/70 bg-primary/5 px-5 py-4 text-left dark:bg-primary/10 sm:px-6">
+                <div className="flex items-center gap-2 pr-8">
                   <Badge>
                     {selectedPlan.planId === "all-access" ? (
                       <>
@@ -136,21 +136,27 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
                 </DialogDescription>
               </DialogHeader>
 
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Silakan masuk ke portal akun Sahabat CPNS Anda untuk membuat
-                invoice QRIS dan mengaktifkan hak akses paket secara otomatis.
-              </p>
+              <div className="px-5 py-4 sm:px-6 sm:py-5">
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  Silakan masuk ke portal akun Sahabat CPNS Anda untuk membuat
+                  invoice QRIS dan mengaktifkan hak akses paket secara otomatis.
+                </p>
+              </div>
 
-              <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <DialogFooter className="mx-0 mb-0 shrink-0 gap-3 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:px-6 sm:py-5">
                 <Button
                   type="button"
                   variant="outline"
+                  size="lg"
+                  className="rounded-xl bg-card px-5 font-semibold"
                   onClick={() => setSelectedPlan(null)}
                 >
                   Tutup
                 </Button>
                 <Button
                   type="button"
+                  size="lg"
+                  className="rounded-xl px-6 font-bold"
                   onClick={() => {
                     toast.success(
                       `Masuk ke portal untuk melanjutkan aktivasi ${selectedPlan.planName}.`

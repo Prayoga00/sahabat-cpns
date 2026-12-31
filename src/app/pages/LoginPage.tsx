@@ -59,7 +59,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
 import type { AuthMfaEnrollResponse, AuthSuccessResponse } from "@/types/api";
 
 type AuthMode = "login" | "register" | "forgot";

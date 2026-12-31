@@ -6,7 +6,6 @@ import type {
 import type {
   DraftAnswer,
   LearningTopicRecord,
-  OptionKey,
   TestCategory,
 } from './domain.js';
 
@@ -132,33 +131,6 @@ export interface StoredDrillingSession {
   startedAt: string;
   serverEndTime: string;
   submittedAt: string | null;
-}
-
-export interface StartDrillingConfig {
-  selectedTopicSlugs: string[];
-  questionCount: number;
-  timingMode: DrillingTimingMode;
-  durationMinutes: DrillingDurationMinutes;
-  perQuestionSeconds: number;
-  shuffle: boolean;
-}
-
-export interface DrillingSyncDraftInput {
-  sessionId: string;
-  questionId: string;
-  questionNumber: number;
-  option: OptionKey | null;
-  isDoubtful: boolean;
-  timeSpentSec: number;
-  currentIndex?: number;
-}
-
-export interface DrillingSubmitFallbackAnswer {
-  questionId: string;
-  questionNumber: number;
-  option: OptionKey | null;
-  isDoubtful: boolean;
-  timeSpentSec: number;
 }
 
 export interface DrillingCurriculumMetaResponse {

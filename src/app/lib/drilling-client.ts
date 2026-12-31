@@ -41,14 +41,8 @@ export function resetDrillingClientCacheForTests(): void {
   remoteDrillingResultCache.clear();
 }
 import type {
-  AnswerReviewItem,
-  SanitizedQuestion,
-  TopicBreakdownItem,
-} from "@/types/api";
-import type {
   DraftAnswer,
   GradedAnswerRecord,
-  LearningTopicRecord,
   OptionKey,
   QuestionRecord,
   TestCategory,

@@ -140,10 +140,6 @@ export const BILLING_BY_CODE = new Map<PackageBillingCode, BillingPackageSpec>(
   BILLING_CATALOG.map((item) => [item.code, item])
 );
 
-export const BILLING_BY_TIER_ID = new Map<string, BillingPackageSpec>(
-  BILLING_CATALOG.map((item) => [item.tierId, item])
-);
-
 function crc16Ccitt(input: string): string {
   let crc = 0xffff;
   for (let i = 0; i < input.length; i += 1) {

@@ -39,18 +39,6 @@ export interface ApiErrorResponse {
 // EPIC 0: AUTENTIKASI PORTAL PESERTA
 // ============================================================================
 
-export type AuthActionType =
-  | 'login'
-  | 'register'
-  | 'logout'
-  | 'forgot'
-  | 'oauthGoogleUrl'
-  | 'oauthExchange'
-  | 'mfaEnroll'
-  | 'mfaVerify'
-  | 'mfaUnenroll'
-  | 'mfaStatus';
-
 export interface AuthMfaFactorInfo {
   id: string;
   friendlyName: string;
@@ -70,28 +58,6 @@ export interface AuthSessionResponse {
   user: UserProfileRecord | null;
   appliedRegulation: ExamRegulationRecord | null;
   authMode: 'supabase' | 'local';
-}
-
-export interface AuthLoginRequest {
-  action: 'login';
-  email: string;
-  password: string;
-}
-
-export interface AuthRegisterRequest {
-  action: 'register';
-  fullName: string;
-  username?: string;
-  phoneNumber?: string;
-  email: string;
-  password: string;
-  educationLevel?: EducationLevel;
-  major?: string;
-}
-
-export interface AuthForgotPasswordRequest {
-  action: 'forgot';
-  email: string;
 }
 
 export interface AuthSuccessResponse {

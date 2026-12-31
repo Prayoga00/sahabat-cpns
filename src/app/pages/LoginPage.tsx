@@ -655,7 +655,7 @@ export function LoginPage() {
                       <button
                         type="button"
                         onClick={() => switchMode("register")}
-                        className="inline-flex cursor-pointer items-center font-bold text-primary hover:underline"
+                        className="inline-flex cursor-pointer items-center text-left font-bold text-primary hover:underline"
                       >
                         Belum punya akun? Daftar gratis dengan Gmail sekarang →
                       </button>
@@ -851,7 +851,7 @@ export function LoginPage() {
                               id="register-username"
                               name="username"
                               type="text"
-                              autoComplete="nickname"
+                              autoComplete="username"
                               spellCheck={false}
                               autoCapitalize="none"
                               autoCorrect="off"

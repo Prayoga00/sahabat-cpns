@@ -418,13 +418,14 @@ export function AppLayout({ children }: AppLayoutProps) {
     staleTime: 60_000,
   });
 
+  const scopeUser = getActiveScopeUser();
+
   const { data: profileData } = useQuery({
     queryKey: ["profile"],
     queryFn: fetchProfile,
+    enabled: Boolean(scopeUser) && !isLoggingOut,
     staleTime: 60_000,
   });
-
-  const scopeUser = getActiveScopeUser();
   const displayName = profileData?.fullName ?? scopeUser?.fullName ?? "Peserta CPNS";
   const displayEmail = profileData?.email ?? scopeUser?.email ?? "";
   const displaySubtitle =
@@ -448,8 +449,18 @@ export function AppLayout({ children }: AppLayoutProps) {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
+      await queryClient.cancelQueries();
       await logoutPortal();
-      queryClient.clear();
+      queryClient.setQueryData(["auth-session"], {
+        authenticated: false,
+        googleOAuthEnabled: false,
+        user: null,
+        appliedRegulation: null,
+        authMode: "supabase",
+      });
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== "auth-session",
+      });
       toast.success("Anda telah keluar dari portal.");
       navigate("/login", { replace: true });
     } finally {

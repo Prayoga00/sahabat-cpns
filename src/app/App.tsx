@@ -173,6 +173,14 @@ function resolveAppBasename(): string {
   return `${cleanBase}/app`;
 }
 
+function ScrollToTopOnRouteChange() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [pathname]);
+  return null;
+}
+
 export function App() {
   const basename = resolveAppBasename();
 
@@ -194,6 +202,7 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delayDuration={200}>
           <BrowserRouter basename={basename}>
+            <ScrollToTopOnRouteChange />
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<LoginPage />} />

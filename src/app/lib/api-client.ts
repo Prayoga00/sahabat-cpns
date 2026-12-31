@@ -1354,11 +1354,12 @@ export async function fetchAnalytics(
   attemptId: string,
   filter: AnswerReviewFilter = "ALL"
 ): Promise<AnalyticsResponse> {
-  const remote = (await hasPersistentApi())
-    ? await tryApiFetch<AnalyticsResponse>(
-        `/api/analytics/${encodeURIComponent(attemptId)}?filter=${filter}`
-      )
-    : null;
+  const remote =
+    attemptId !== DEMO_ANALYTICS_ATTEMPT_ID && (await hasPersistentApi())
+      ? await tryApiFetch<AnalyticsResponse>(
+          `/api/analytics/${encodeURIComponent(attemptId)}?filter=${filter}`
+        )
+      : null;
   if (remote) return remote;
 
   const db = loadLocalDb();

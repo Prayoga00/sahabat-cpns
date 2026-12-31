@@ -131,9 +131,23 @@ describe("PricingSection", () => {
     );
     const vercelConfig = JSON.parse(
       fs.readFileSync(path.join(root, "vercel.json"), "utf8")
-    ) as { cleanUrls?: boolean };
+    ) as {
+      cleanUrls?: boolean;
+      rewrites?: Array<{ source?: string; destination?: string }>;
+    };
 
     expect(vercelConfig.cleanUrls).toBe(true);
+    expect(vercelConfig.rewrites).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: "/app/(.*)",
+          destination: "/app",
+        }),
+      ])
+    );
+    for (const rule of vercelConfig.rewrites ?? []) {
+      expect(rule.destination ?? "").not.toContain(".html");
+    }
     expect(appTsx).toContain("BrowserRouter");
     expect(appTsx).not.toContain("HashRouter");
     expect(trackApi).not.toContain("/#/");
@@ -144,6 +158,7 @@ describe("PricingSection", () => {
       expect(html).not.toContain("#/");
     }
     expect(indexHtml).not.toMatch(/href=["']#(?:top|features|smarter-way|bundling|kurikulum|footer)["']/i);
+    expect(indexHtml).not.toContain(`a[href^="#"]`);
     expect(loginPage).not.toContain('privacy.html');
     expect(loginPage).not.toContain('terms.html');
   });

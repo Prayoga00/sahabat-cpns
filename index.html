@@ -1011,23 +1011,24 @@
       }
 
       // 5. Scroll spy for top pill navigation
-      const pillLinks = Array.from(document.querySelectorAll('.nav-pill a[href^="#"]'));
+      const pillItems = Array.from(document.querySelectorAll('.nav-pill .nav-pill__item'));
       const syncScrollNav = () => {
         const y = window.scrollY + window.innerHeight * 0.35;
-        let currentHref = '#top';
-        for (const a of pillLinks) {
-          const href = a.getAttribute('href');
-          if (!href || href === '#top') continue;
-          const target = document.querySelector(href);
+        let currentTargetId = 'top';
+        for (const item of pillItems) {
+          const targetId = item.getAttribute('data-scroll-target');
+          if (!targetId) continue;
+          const target = document.getElementById(targetId);
           if (target && target.offsetTop <= y) {
-            currentHref = href;
+            currentTargetId = targetId;
           }
         }
-        pillLinks.forEach((a) => {
-          const active = a.getAttribute('href') === currentHref;
-          a.classList.toggle('is-active', active);
-          if (active) a.setAttribute('aria-current', 'page');
-          else a.removeAttribute('aria-current');
+        pillItems.forEach((item) => {
+          const targetId = item.getAttribute('data-scroll-target') || 'top';
+          const active = targetId === currentTargetId;
+          item.classList.toggle('is-active', active);
+          if (active) item.setAttribute('aria-current', 'page');
+          else item.removeAttribute('aria-current');
         });
       };
       window.addEventListener('scroll', syncScrollNav, { passive: true });

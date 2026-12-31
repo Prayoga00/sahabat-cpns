@@ -30,12 +30,8 @@
       "destination": "/api/packages?resource=unlock-package"
     },
     {
-      "source": "/app",
-      "destination": "/app/index.html"
-    },
-    {
-      "source": "/app/:path*",
-      "destination": "/app/index.html"
+      "source": "/app/(.*)",
+      "destination": "/app"
     }
   ],
   "functions": {

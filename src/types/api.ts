@@ -418,9 +418,12 @@ export interface CreateTransactionRequest {
 export interface CreateTransactionResponse {
   transaction: TransactionRecord;
   qrisPayload: string;
+  staticQrisPayload?: string;
+  merchantName?: string;
+  merchantNmid?: string;
   qrCodeDataUrl: string;
   confirmSignature?: string;
-  simulatedGateway: true;
+  simulatedGateway: boolean;
   message: string;
 }
 

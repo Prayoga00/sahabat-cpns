@@ -123,6 +123,11 @@ describe('Sistem Kuota Paket TO, All-Access, Checkout QRIS & Paywall', () => {
     expect(inv1.transaction.status).toBe('pending');
     expect(inv1.qrCodeDataUrl.startsWith('data:image/svg+xml')).toBe(true);
     expect(inv1.qrisPayload).toContain(inv1.transaction.orderId);
+    expect(inv1.qrisPayload).toContain('COM.GO-JEK.WWW');
+    expect(inv1.qrisPayload).toContain('ID1026678576483');
+    expect(inv1.qrisPayload).toContain('540515000');
+    expect(inv1.staticQrisPayload).toContain('ID1026678576483');
+    expect(inv1.merchantNmid).toBe('ID1026678576483');
 
     // Tolak signature webhook tidak valid
     await expect(
@@ -197,11 +202,14 @@ describe('Sistem Kuota Paket TO, All-Access, Checkout QRIS & Paywall', () => {
     expect(paid12.entitlement.hasUnlimitedDrilling).toBe(true);
     expect(paid12.entitlement.hasAllAccess).toBe(false);
 
-    // 5. ALL_ACCESS => hasAllAccess = true
+    // 5. ALL_ACCESS => hasAllAccess = true & payload QRIS nominal Rp 99.000
     const invAll = await createTransactionService({
       packageCode: 'ALL_ACCESS',
       userId: user.id,
     });
+    expect(invAll.qrisPayload).toContain('COM.GO-JEK.WWW');
+    expect(invAll.qrisPayload).toContain('ID1026678576483');
+    expect(invAll.qrisPayload).toContain('540599000');
     const paidAll = await processPaymentWebhookService({
       orderId: invAll.transaction.orderId,
       status: 'paid',
@@ -209,6 +217,24 @@ describe('Sistem Kuota Paket TO, All-Access, Checkout QRIS & Paywall', () => {
     });
     expect(paidAll.entitlement.hasAllAccess).toBe(true);
     expect(paidAll.entitlement.hasUnlimitedDrilling).toBe(true);
+
+    // Di mode production tanpa ALLOW_PAYMENT_SIMULATION, confirmSignature tidak dibocorkan ke client
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSim = process.env.ALLOW_PAYMENT_SIMULATION;
+    process.env.NODE_ENV = 'production';
+    delete process.env.ALLOW_PAYMENT_SIMULATION;
+    try {
+      const prodInv = await createTransactionService({
+        packageCode: 'BUNDLING_6',
+        userId: user.id,
+      });
+      expect(prodInv.simulatedGateway).toBe(false);
+      expect(prodInv.confirmSignature).toBeUndefined();
+      expect(prodInv.qrisPayload).toContain('540530000');
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevSim !== undefined) process.env.ALLOW_PAYMENT_SIMULATION = prevSim;
+    }
   });
 
   it('Klaim 1 kuota membuka Paket #2+ permanen dan membuka Pembahasan TO', async () => {

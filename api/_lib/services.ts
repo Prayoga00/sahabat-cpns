@@ -47,6 +47,8 @@ import {
   BILLING_BY_CODE,
   BILLING_CATALOG,
   buildQrisPayloadString,
+  GOPAY_MERCHANT_QRIS_META,
+  GOPAY_MERCHANT_STATIC_QRIS,
 } from './billing-catalog.js';
 import { getExamCache, type ExamCacheAdapter } from './cache.js';
 import {
@@ -2152,6 +2154,10 @@ export async function createTransactionService(
   });
   const qrCodeDataUrl = await renderQrDataUrl(qrisPayload);
 
+  const allowSimulation =
+    process.env.ALLOW_PAYMENT_SIMULATION === 'true' ||
+    process.env.NODE_ENV !== 'production';
+
   const transaction = await repo.createTransactionRecord({
     id: randomUUID(),
     orderId,
@@ -2167,6 +2173,7 @@ export async function createTransactionService(
       packageName: spec.name,
       shortLabel: spec.shortLabel,
       targetPackageId: parsed.data.targetPackageId ?? null,
+      merchantNmid: GOPAY_MERCHANT_QRIS_META.nmid,
       qrisPayload,
     },
   });
@@ -2174,13 +2181,16 @@ export async function createTransactionService(
   return {
     transaction,
     qrisPayload,
+    staticQrisPayload: GOPAY_MERCHANT_STATIC_QRIS,
+    merchantName: GOPAY_MERCHANT_QRIS_META.merchantName,
+    merchantNmid: GOPAY_MERCHANT_QRIS_META.nmid,
     qrCodeDataUrl,
-    confirmSignature: signPaymentWebhook(orderId, 'paid'),
-    simulatedGateway: true,
+    ...(allowSimulation ? { confirmSignature: signPaymentWebhook(orderId, 'paid') } : {}),
+    simulatedGateway: allowSimulation,
     message:
       parsed.data.paymentMethod === 'manual_qris_wa'
-        ? `Invoice ${orderId} dibuat. Selesaikan transfer QRIS lalu konfirmasi ke admin WA atau tekan tombol simulasi verifikasi.`
-        : `Invoice QRIS ${orderId} siap dibayar (${spec.priceDisplay}).`,
+        ? `Invoice ${orderId} dibuat. Pindai QRIS GoPay Merchant SAHABAT CPNS lalu kirim bukti pembayaran ke WhatsApp admin.`
+        : `Invoice QRIS GoPay Merchant ${orderId} siap dibayar (${spec.priceDisplay}).`,
   };
 }
 

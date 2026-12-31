@@ -163,36 +163,79 @@ function tlv(tag: string, value: string): string {
   return `${tag}${String(value.length).padStart(2, '0')}${value}`;
 }
 
+function parseEmvTlv(raw: string): Array<{ tag: string; len: number; val: string }> {
+  const entries: Array<{ tag: string; len: number; val: string }> = [];
+  let cursor = 0;
+  while (cursor + 4 <= raw.length) {
+    const tag = raw.slice(cursor, cursor + 2);
+    const len = Number.parseInt(raw.slice(cursor + 2, cursor + 4), 10);
+    if (!Number.isFinite(len) || len < 0 || cursor + 4 + len > raw.length) {
+      break;
+    }
+    const val = raw.slice(cursor + 4, cursor + 4 + len);
+    entries.push({ tag, len, val });
+    cursor += 4 + len;
+  }
+  return entries;
+}
+
 /**
- * Menghasilkan payload QRIS EMVCo dinamis-nominal yang terstandarisasi untuk transaksi internal / QRIS statis Sahabat CPNS.
+ * Metadata resmi QRIS GoPay Merchant SAHABAT CPNS (diverifikasi dari QRIS statis merchant).
+ */
+export const GOPAY_MERCHANT_QRIS_META = {
+  merchantName: 'Sahabat CPNS',
+  nmid: 'ID1026678576483',
+  merchantCity: 'KLATEN',
+  postalCode: '57463',
+  terminalId: 'A01',
+  gopayMerchantId: 'G242651441',
+  nnsCode: '93600914',
+} as const;
+
+/**
+ * Payload EMVCo QRIS Statis resmi GoPay Merchant SAHABAT CPNS (NMID ID1026678576483).
+ */
+export const GOPAY_MERCHANT_STATIC_QRIS =
+  '00020101021126610014COM.GO-JEK.WWW01189360091432426514410210G2426514410303UMI51440014ID.CO.QRIS.WWW0215ID10266785764830303UMI5204899953033605802ID5912Sahabat CPNS6006KLATEN61055746362070703A01630455DF';
+
+/**
+ * Menghasilkan payload QRIS EMVCo resmi GoPay Merchant SAHABAT CPNS.
+ * Mode `dynamic` menyisipkan nominal transaksi persis (Tag 54) serta Order ID (Tag 62) dengan CRC16-CCITT valid.
  */
 export function buildQrisPayloadString(input: {
   orderId: string;
   amount: number;
-  merchantName?: string;
-  merchantCity?: string;
+  mode?: 'dynamic' | 'static';
 }): string {
-  const merchantName = (input.merchantName ?? 'SAHABAT CPNS').slice(0, 25);
-  const merchantCity = (input.merchantCity ?? 'JAKARTA').slice(0, 15);
-  const merchantAccount =
-    tlv('00', 'ID.CO.QRIS.WWW') +
-    tlv('01', '9360091400000020261') +
-    tlv('02', 'SAHABATCPNS2026') +
-    tlv('03', 'UMI');
-  const additionalData = tlv('01', input.orderId.slice(0, 25));
+  if (input.mode === 'static' || input.amount <= 0) {
+    return GOPAY_MERCHANT_STATIC_QRIS;
+  }
 
-  const bodyWithoutCrc =
-    tlv('00', '01') +
-    tlv('01', '12') +
-    tlv('26', merchantAccount) +
-    tlv('52', '8299') +
-    tlv('53', '360') +
-    tlv('54', String(Math.round(input.amount))) +
-    tlv('58', 'ID') +
-    tlv('59', merchantName) +
-    tlv('60', merchantCity) +
-    tlv('62', additionalData) +
-    '6304';
+  const sanitizedAmount = String(Math.round(input.amount));
+  const billRef = input.orderId.replace(/[^A-Za-z0-9-]/g, '').slice(0, 25);
+  const parsed = parseEmvTlv(GOPAY_MERCHANT_STATIC_QRIS).filter((t) => t.tag !== '63');
+  const chunks: string[] = [];
 
+  for (const tagItem of parsed) {
+    if (tagItem.tag === '01') {
+      chunks.push(tlv('01', '12'));
+    } else if (tagItem.tag === '54') {
+      // Digantikan oleh nominal tagihan transaksi saat ini
+      continue;
+    } else if (tagItem.tag === '58') {
+      chunks.push(tlv('54', sanitizedAmount));
+      chunks.push(tlv('58', tagItem.val));
+    } else if (tagItem.tag === '62') {
+      const subTags = parseEmvTlv(tagItem.val).filter((s) => s.tag !== '01');
+      const rebuilt62 =
+        (billRef ? tlv('01', billRef) : '') +
+        subTags.map((s) => tlv(s.tag, s.val)).join('');
+      chunks.push(tlv('62', rebuilt62));
+    } else {
+      chunks.push(tlv(tagItem.tag, tagItem.val));
+    }
+  }
+
+  const bodyWithoutCrc = `${chunks.join('')}6304`;
   return `${bodyWithoutCrc}${crc16Ccitt(bodyWithoutCrc)}`;
 }

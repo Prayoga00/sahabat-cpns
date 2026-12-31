@@ -3,13 +3,24 @@ import type { OptionKey, QuestionRecord } from "@/types/domain";
 
 export const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D", "E"];
 
+export interface ClientRuntimeEnv {
+  BASE_URL?: string;
+  PROD?: boolean;
+  VITE_ADMIN_WHATSAPP?: string;
+  VITE_ALLOW_PAYMENT_SIMULATION?: string;
+}
+
+/** Mengakses variabel runtime Vite secara aman di client maupun lingkungan Node/test. */
+export function getClientRuntimeEnv(): ClientRuntimeEnv {
+  return (import.meta as { env?: ClientRuntimeEnv }).env ?? {};
+}
+
 /** Menyelaraskan path aset statis `public/` terhadap `import.meta.env.BASE_URL` (mis. `/` atau `/sahabat-cpns/`). */
 export function resolvePublicUrl(assetPath: string): string {
   if (/^(?:[a-z]+:)?\/\//i.test(assetPath) || assetPath.startsWith("data:")) {
     return assetPath;
   }
-  const rawBase =
-    (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+  const rawBase = getClientRuntimeEnv().BASE_URL ?? "/";
   const normalizedBase = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
   const cleanPath = assetPath.replace(/^\/+/, "");
   return cleanPath ? `${normalizedBase}${cleanPath}` : normalizedBase;

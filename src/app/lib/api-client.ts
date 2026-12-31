@@ -3,6 +3,8 @@ import {
   BILLING_CATALOG,
   buildFullAccessEntitlement,
   buildQrisPayloadString,
+  GOPAY_MERCHANT_QRIS_META,
+  GOPAY_MERCHANT_STATIC_QRIS,
   isFullAccessEmail,
 } from "@api/_lib/billing-catalog";
 import {
@@ -16,7 +18,10 @@ import {
   getScopedStorageKey,
   notifyUnauthorized,
 } from "@/app/lib/auth-scope";
-import { sanitizeQuestions } from "@/app/lib/exam-helpers";
+import {
+  getClientRuntimeEnv,
+  sanitizeQuestions,
+} from "@/app/lib/exam-helpers";
 import {
   ALL_DRILLING_QUESTIONS,
   ALL_SEED_QUESTIONS,
@@ -2018,6 +2023,10 @@ export async function createTransaction(
     margin: 2,
   });
 
+  const runtimeEnv = getClientRuntimeEnv();
+  const allowSimulation =
+    runtimeEnv.VITE_ALLOW_PAYMENT_SIMULATION === "true" || !runtimeEnv.PROD;
+
   const db = loadLocalDb();
   const tx: TransactionRecord = {
     id: `tx-${Date.now()}`,
@@ -2035,6 +2044,7 @@ export async function createTransaction(
       packageName: spec.name,
       shortLabel: spec.shortLabel,
       targetPackageId: payload.targetPackageId ?? null,
+      merchantNmid: GOPAY_MERCHANT_QRIS_META.nmid,
       qrisPayload,
     },
     paidAt: null,
@@ -2046,10 +2056,13 @@ export async function createTransaction(
   return {
     transaction: tx,
     qrisPayload,
+    staticQrisPayload: GOPAY_MERCHANT_STATIC_QRIS,
+    merchantName: GOPAY_MERCHANT_QRIS_META.merchantName,
+    merchantNmid: GOPAY_MERCHANT_QRIS_META.nmid,
     qrCodeDataUrl,
-    confirmSignature: `local-sim-${orderId}`,
-    simulatedGateway: true,
-    message: `Invoice QRIS ${orderId} siap dibayar (${spec.priceDisplay}).`,
+    ...(allowSimulation ? { confirmSignature: `local-sim-${orderId}` } : {}),
+    simulatedGateway: allowSimulation,
+    message: `Invoice QRIS GoPay Merchant ${orderId} siap dibayar (${spec.priceDisplay}).`,
   };
 }
 
@@ -2150,6 +2163,8 @@ export {
   BILLING_CATALOG,
   DEFAULT_AKBAR_PACKAGE_ID,
   DEFAULT_MANDIRI_PACKAGE_ID,
+  GOPAY_MERCHANT_QRIS_META,
+  GOPAY_MERCHANT_STATIC_QRIS,
   SEED_TRYOUT_BUNDLES,
 };
 export type { TryoutBundleSeries };

@@ -214,6 +214,27 @@
   contain-intrinsic-size: auto 220px;
 }
 
+.protected-exam-surface,
+.protected-exam-surface * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.protected-exam-surface img {
+  -webkit-user-drag: none;
+  user-drag: none;
+  pointer-events: none;
+}
+
+@media print {
+  .protected-exam-surface {
+    display: none !important;
+  }
+}
+
 .hero-welcome-surface {
   background: linear-gradient(
     135deg,

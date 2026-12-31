@@ -41,6 +41,7 @@ export function QuestionStimulus({
             height={320}
             loading="lazy"
             decoding="async"
+            draggable={false}
             className={cn(
               "mx-auto h-auto w-auto max-w-full rounded-md object-contain",
               compact ? "max-h-72" : "max-h-96"

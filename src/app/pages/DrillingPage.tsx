@@ -32,6 +32,10 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AnswerReviewCard } from "@/app/components/AnswerReviewCard";
 import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import {
+  CopyProtectedContent,
+  useCopyProtectionGuard,
+} from "@/app/components/CopyProtectedContent";
 import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { MarkdownContent } from "@/app/components/MarkdownContent";
 import { MathText } from "@/app/components/MathText";
@@ -1592,6 +1596,8 @@ function ActiveDrillingRunner({
   const currentQuestion = initialSession.questions[currentIndex]!;
   const isCurrentLocked = Boolean(lockedIds[currentQuestion.id]);
 
+  useCopyProtectionGuard(true);
+
   const triggerSubmit = useCallback(async () => {
     if (autoSubmittedRef.current) return;
     autoSubmittedRef.current = true;
@@ -1979,60 +1985,66 @@ function ActiveDrillingRunner({
             </div>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-5 pt-5">
-            <QuestionStimulus
-              questionText={currentQuestion.questionText}
-              imageUrl={currentQuestion.imageUrl}
-              altText={`Ilustrasi soal drilling nomor ${currentQuestion.questionNumber}`}
-            />
-
-            <div
-              role="radiogroup"
-              aria-label={`Pilihan jawaban soal nomor ${currentQuestion.questionNumber}`}
-              className="flex flex-col gap-2.5"
+          <CardContent className="pt-5">
+            <CopyProtectedContent
+              showNoticeBadge
+              className="flex flex-col gap-5"
+              label="Soal dan pilihan jawaban drilling dilindungi"
             >
-              {currentQuestion.options.map((opt, idx) => {
-                const isSelected = currentDraft?.option === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    disabled={isCurrentLocked}
-                    onClick={() =>
-                      updateAnswer(
-                        currentQuestion.id,
-                        currentQuestion.questionNumber,
-                        { option: opt.key }
-                      )
-                    }
-                    className={cn(
-                      "flex min-h-12 w-full items-center gap-3.5 rounded-xl border px-4 py-3 text-left text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
-                      isSelected &&
-                        "border-primary bg-primary/[0.06] ring-1 ring-inset ring-primary"
-                    )}
-                  >
-                    <span
+              <QuestionStimulus
+                questionText={currentQuestion.questionText}
+                imageUrl={currentQuestion.imageUrl}
+                altText={`Ilustrasi soal drilling nomor ${currentQuestion.questionNumber}`}
+              />
+
+              <div
+                role="radiogroup"
+                aria-label={`Pilihan jawaban soal nomor ${currentQuestion.questionNumber}`}
+                className="flex flex-col gap-2.5"
+              >
+                {currentQuestion.options.map((opt, idx) => {
+                  const isSelected = currentDraft?.option === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={isCurrentLocked}
+                      onClick={() =>
+                        updateAnswer(
+                          currentQuestion.id,
+                          currentQuestion.questionNumber,
+                          { option: opt.key }
+                        )
+                      }
                       className={cn(
-                        "inline-flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold leading-none",
-                        isSelected
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "bg-background text-foreground"
+                        "flex min-h-12 w-full items-center gap-3.5 rounded-xl border px-4 py-3 text-left text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
+                        isSelected &&
+                          "border-primary bg-primary/[0.06] ring-1 ring-inset ring-primary"
                       )}
                     >
-                      {OPTION_KEYS[idx] ?? opt.key}
-                    </span>
-                    <span className="flex-1 leading-6">
-                      <MathText text={opt.text} />
-                    </span>
-                    {isSelected && (
-                      <Check className="size-4 shrink-0 text-primary" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={cn(
+                          "inline-flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold leading-none",
+                          isSelected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "bg-background text-foreground"
+                        )}
+                      >
+                        {OPTION_KEYS[idx] ?? opt.key}
+                      </span>
+                      <span className="flex-1 leading-6">
+                        <MathText text={opt.text} />
+                      </span>
+                      {isSelected && (
+                        <Check className="size-4 shrink-0 text-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </CopyProtectedContent>
           </CardContent>
 
           <CardFooter className="flex flex-wrap items-center justify-between gap-2.5">
@@ -2197,6 +2209,7 @@ function DrillingResultView({
   onBackToSetup,
 }: DrillingResultViewProps) {
   const [reviewFilter, setReviewFilter] = useState<AnswerReviewFilter>("ALL");
+  useCopyProtectionGuard(Boolean(result));
 
   const filteredAnswers = useMemo(() => {
     if (!result) return [];

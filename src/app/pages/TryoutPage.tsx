@@ -24,6 +24,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import {
+  CopyProtectedContent,
+  useCopyProtectionGuard,
+} from "@/app/components/CopyProtectedContent";
 import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { formatClock, OPTION_KEYS } from "@/app/lib/exam-helpers";
 import { MathText } from "@/app/components/MathText";
@@ -830,6 +834,8 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
 
   const currentQuestion = session?.questions[currentIndex] ?? null;
 
+  useCopyProtectionGuard(Boolean(session && currentQuestion));
+
   const updateQuestionDraft = useCallback(
     (
       questionId: string,
@@ -1276,59 +1282,65 @@ function ActiveExamRunner({ packageId }: { packageId: string }) {
             </div>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-5 pt-5">
-            <QuestionStimulus
-              questionText={currentQuestion.questionText}
-              imageUrl={currentQuestion.imageUrl}
-              altText={`Ilustrasi soal nomor ${currentQuestion.questionNumber}`}
-            />
-
-            <div
-              role="radiogroup"
-              aria-label={`Pilihan jawaban soal nomor ${currentQuestion.questionNumber}`}
-              className="flex flex-col gap-2.5"
+          <CardContent className="pt-5">
+            <CopyProtectedContent
+              showNoticeBadge
+              className="flex flex-col gap-5"
+              label="Naskah soal dan pilihan jawaban ujian CAT dilindungi"
             >
-              {currentQuestion.options.map((opt, idx) => {
-                const isSelected = currentDraft?.option === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() =>
-                      updateQuestionDraft(
-                        currentQuestion.id,
-                        currentQuestion.questionNumber,
-                        { option: opt.key }
-                      )
-                    }
-                    className={cn(
-                      "flex min-h-12 w-full items-center gap-3.5 rounded-xl border px-4 py-3 text-left text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
-                      isSelected &&
-                        "border-primary bg-primary/[0.06] ring-1 ring-inset ring-primary"
-                    )}
-                  >
-                    <span
+              <QuestionStimulus
+                questionText={currentQuestion.questionText}
+                imageUrl={currentQuestion.imageUrl}
+                altText={`Ilustrasi soal nomor ${currentQuestion.questionNumber}`}
+              />
+
+              <div
+                role="radiogroup"
+                aria-label={`Pilihan jawaban soal nomor ${currentQuestion.questionNumber}`}
+                className="flex flex-col gap-2.5"
+              >
+                {currentQuestion.options.map((opt, idx) => {
+                  const isSelected = currentDraft?.option === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() =>
+                        updateQuestionDraft(
+                          currentQuestion.id,
+                          currentQuestion.questionNumber,
+                          { option: opt.key }
+                        )
+                      }
                       className={cn(
-                        "inline-flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold leading-none",
-                        isSelected
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "bg-background text-foreground"
+                        "flex min-h-12 w-full items-center gap-3.5 rounded-xl border px-4 py-3 text-left text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
+                        isSelected &&
+                          "border-primary bg-primary/[0.06] ring-1 ring-inset ring-primary"
                       )}
                     >
-                      {OPTION_KEYS[idx] ?? opt.key}
-                    </span>
-                    <span className="flex-1 leading-6">
-                      <MathText text={opt.text} />
-                    </span>
-                    {isSelected && (
-                      <Check className="size-4 shrink-0 text-primary" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={cn(
+                          "inline-flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-semibold leading-none",
+                          isSelected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "bg-background text-foreground"
+                        )}
+                      >
+                        {OPTION_KEYS[idx] ?? opt.key}
+                      </span>
+                      <span className="flex-1 leading-6">
+                        <MathText text={opt.text} />
+                      </span>
+                      {isSelected && (
+                        <Check className="size-4 shrink-0 text-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </CopyProtectedContent>
           </CardContent>
 
           <CardFooter className="flex flex-wrap items-center justify-between gap-2.5">

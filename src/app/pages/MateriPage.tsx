@@ -20,6 +20,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import {
+  CopyProtectedContent,
+  useCopyProtectionGuard,
+} from "@/app/components/CopyProtectedContent";
 import { EntitlementBar } from "@/app/components/EntitlementBar";
 import { MarkdownContent } from "@/app/components/MarkdownContent";
 import { MathText } from "@/app/components/MathText";
@@ -148,6 +152,15 @@ export function MateriPage() {
     if (!selectedEntry?.topic) return [];
     return getMiniQuizQuestionsByTopic(selectedEntry.topic.slug);
   }, [selectedEntry?.topic]);
+
+  useCopyProtectionGuard(
+    Boolean(
+      selectedEntry &&
+        !selectedEntry.material.isLocked &&
+        detailTab === "quiz" &&
+        miniQuizQuestions.length > 0
+    )
+  );
 
   const handleToggleBookmark = (materialId: string, title: string) => {
     const added = toggleBookmark(materialId);
@@ -639,7 +652,11 @@ export function MateriPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-4">
+                    <CopyProtectedContent
+                      showNoticeBadge
+                      className="flex flex-col gap-4"
+                      label="Soal, pilihan jawaban, dan pembahasan mini-quiz dilindungi"
+                    >
                       {miniQuizQuestions.map((question, qIndex) => {
                         const selectedKey = quizAnswers[question.id] ?? null;
                         const pickedOption = question.options.find(
@@ -801,7 +818,7 @@ export function MateriPage() {
                           </div>
                         );
                       })}
-                    </div>
+                    </CopyProtectedContent>
                   </TabsContent>
                 </Tabs>
                 )}

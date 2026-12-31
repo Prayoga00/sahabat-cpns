@@ -19,6 +19,10 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CheckoutDialog } from "@/app/components/CheckoutDialog";
+import {
+  CopyProtectedContent,
+  useCopyProtectionGuard,
+} from "@/app/components/CopyProtectedContent";
 import { MarkdownContent } from "@/app/components/MarkdownContent";
 import { MathText } from "@/app/components/MathText";
 import { QuestionStimulus } from "@/app/components/QuestionStimulus";
@@ -79,6 +83,10 @@ export function TryoutPembahasanPage() {
   const [questionVisible, setQuestionVisible] = useState<boolean>(true);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState<boolean>(false);
   const [allAccessOpen, setAllAccessOpen] = useState<boolean>(false);
+
+  useCopyProtectionGuard(
+    Boolean(!isLoading && analytics && !analytics.reviewLocked)
+  );
 
   const allAnswers = useMemo(
     () =>
@@ -466,89 +474,95 @@ export function TryoutPembahasanPage() {
             </CardHeader>
 
             {questionVisible && (
-              <CardContent className="flex flex-col gap-5 pt-5">
-                <QuestionStimulus
-                  questionText={activeItem.questionText}
-                  imageUrl={activeItem.imageUrl}
-                />
+              <CardContent className="pt-5">
+                <CopyProtectedContent
+                  showNoticeBadge
+                  className="flex flex-col gap-5"
+                  label="Soal dan kunci jawaban pembahasan tryout dilindungi"
+                >
+                  <QuestionStimulus
+                    questionText={activeItem.questionText}
+                    imageUrl={activeItem.imageUrl}
+                  />
 
-                <div className="flex flex-col gap-2.5">
-                  {chronologicalOptions.map((opt) => {
-                    const isPicked = activeItem.selectedOption === opt.key;
-                    const isBest =
-                      activeItem.category === "TKP"
-                        ? opt.scoreWeight === 5
-                        : opt.isCorrect;
+                  <div className="flex flex-col gap-2.5">
+                    {chronologicalOptions.map((opt) => {
+                      const isPicked = activeItem.selectedOption === opt.key;
+                      const isBest =
+                        activeItem.category === "TKP"
+                          ? opt.scoreWeight === 5
+                          : opt.isCorrect;
 
-                    return (
-                      <div
-                        key={opt.key}
-                        className={cn(
-                          "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm transition-colors",
-                          isBest
-                            ? "border-success bg-success text-success-foreground"
-                            : isPicked
-                              ? "border-destructive bg-destructive text-destructive-foreground"
-                              : "border-border bg-muted/40 text-foreground"
-                        )}
-                      >
-                        <div className="flex flex-1 items-center gap-3">
-                          <span
-                            className={cn(
-                              "inline-flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold leading-none",
-                              isBest || isPicked
-                                ? "bg-background/20 text-inherit"
-                                : "border bg-card text-foreground"
-                            )}
-                          >
-                            {opt.key}
-                          </span>
-                          <span className="flex-1 leading-6">
-                            <MathText text={opt.text} />
-                          </span>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-2">
-                          {isPicked && (
-                            <Badge
-                              className={cn(
-                                "font-semibold",
-                                isBest || isPicked
-                                  ? "bg-background/20 text-inherit"
-                                  : "bg-card text-foreground"
-                              )}
-                            >
-                              Jawaban Anda
-                            </Badge>
+                      return (
+                        <div
+                          key={opt.key}
+                          className={cn(
+                            "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm transition-colors",
+                            isBest
+                              ? "border-success bg-success text-success-foreground"
+                              : isPicked
+                                ? "border-destructive bg-destructive text-destructive-foreground"
+                                : "border-border bg-muted/40 text-foreground"
                           )}
-
-                          {activeItem.category === "TKP" ? (
-                            <Badge
+                        >
+                          <div className="flex flex-1 items-center gap-3">
+                            <span
                               className={cn(
-                                "font-mono tabular-nums",
+                                "inline-flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold leading-none",
                                 isBest || isPicked
                                   ? "bg-background/20 text-inherit"
-                                  : "bg-card text-foreground border border-border"
+                                  : "border bg-card text-foreground"
                               )}
                             >
-                              Skor {opt.scoreWeight}
-                            </Badge>
-                          ) : isBest ? (
-                            <Badge className="bg-background/20 font-semibold text-inherit">
-                              <CheckCircle2 data-icon="inline-start" />
-                              Kunci (+5)
-                            </Badge>
-                          ) : isPicked ? (
-                            <Badge className="bg-background/20 font-semibold text-inherit">
-                              <XCircle data-icon="inline-start" />
-                              Salah (0)
-                            </Badge>
-                          ) : null}
+                              {opt.key}
+                            </span>
+                            <span className="flex-1 leading-6">
+                              <MathText text={opt.text} />
+                            </span>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2">
+                            {isPicked && (
+                              <Badge
+                                className={cn(
+                                  "font-semibold",
+                                  isBest || isPicked
+                                    ? "bg-background/20 text-inherit"
+                                    : "bg-card text-foreground"
+                                )}
+                              >
+                                Jawaban Anda
+                              </Badge>
+                            )}
+
+                            {activeItem.category === "TKP" ? (
+                              <Badge
+                                className={cn(
+                                  "font-mono tabular-nums",
+                                  isBest || isPicked
+                                    ? "bg-background/20 text-inherit"
+                                    : "bg-card text-foreground border border-border"
+                                )}
+                              >
+                                Skor {opt.scoreWeight}
+                              </Badge>
+                            ) : isBest ? (
+                              <Badge className="bg-background/20 font-semibold text-inherit">
+                                <CheckCircle2 data-icon="inline-start" />
+                                Kunci (+5)
+                              </Badge>
+                            ) : isPicked ? (
+                              <Badge className="bg-background/20 font-semibold text-inherit">
+                                <XCircle data-icon="inline-start" />
+                                Salah (0)
+                              </Badge>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                </CopyProtectedContent>
               </CardContent>
             )}
           </Card>
@@ -605,52 +619,57 @@ export function TryoutPembahasanPage() {
                 </TabsList>
 
                 <TabsContent value="pembahasan" className="mt-5 flex flex-col gap-5">
-                  {/* TKP: Tabel/Grid SKOR JAWABAN 2 kolom ala Al Faiz */}
-                  {activeItem.category === "TKP" && (
-                    <div className="flex flex-col gap-2.5 rounded-xl border bg-muted/30 p-4">
-                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        Skor Jawaban Psikometrik (A–E)
-                      </span>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {chronologicalOptions.map((opt) => (
-                          <div
-                            key={opt.key}
-                            className={cn(
-                              "flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs",
-                              opt.scoreWeight === 5
-                                ? "border-success/40 bg-success/10"
-                                : "bg-card"
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono font-bold text-foreground">
-                                Pilihan {opt.key}
-                              </span>
-                              <Badge
-                                className={cn(
-                                  "font-mono tabular-nums",
-                                  opt.scoreWeight === 5
-                                    ? "bg-success text-success-foreground"
-                                    : "bg-secondary text-secondary-foreground"
-                                )}
-                              >
-                                Skor {opt.scoreWeight}
-                              </Badge>
+                  <CopyProtectedContent
+                    className="flex flex-col gap-5"
+                    label="Pembahasan lengkap soal tryout dilindungi"
+                  >
+                    {/* TKP: Tabel/Grid SKOR JAWABAN 2 kolom ala Al Faiz */}
+                    {activeItem.category === "TKP" && (
+                      <div className="flex flex-col gap-2.5 rounded-xl border bg-muted/30 p-4">
+                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Skor Jawaban Psikometrik (A–E)
+                        </span>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {chronologicalOptions.map((opt) => (
+                            <div
+                              key={opt.key}
+                              className={cn(
+                                "flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs",
+                                opt.scoreWeight === 5
+                                  ? "border-success/40 bg-success/10"
+                                  : "bg-card"
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono font-bold text-foreground">
+                                  Pilihan {opt.key}
+                                </span>
+                                <Badge
+                                  className={cn(
+                                    "font-mono tabular-nums",
+                                    opt.scoreWeight === 5
+                                      ? "bg-success text-success-foreground"
+                                      : "bg-secondary text-secondary-foreground"
+                                  )}
+                                >
+                                  Skor {opt.scoreWeight}
+                                </Badge>
+                              </div>
+                              {opt.rationale && (
+                                <span className="leading-relaxed text-muted-foreground">
+                                  {opt.rationale}
+                                </span>
+                              )}
                             </div>
-                            {opt.rationale && (
-                              <span className="leading-relaxed text-muted-foreground">
-                                {opt.rationale}
-                              </span>
-                            )}
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  <div className="rounded-xl border bg-muted/25 p-4 text-sm leading-relaxed text-foreground">
-                    <MarkdownContent markdown={activeItem.explanationMarkdown} />
-                  </div>
+                    <div className="rounded-xl border bg-muted/25 p-4 text-sm leading-relaxed text-foreground">
+                      <MarkdownContent markdown={activeItem.explanationMarkdown} />
+                    </div>
+                  </CopyProtectedContent>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
                     <span className="text-xs text-muted-foreground">

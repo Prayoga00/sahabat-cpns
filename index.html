@@ -25,20 +25,20 @@
     <!-- HERO + TOP NAV BAND -->
     <div class="hero-band" id="top">
       <header class="container site-header">
-        <a href="#top" class="brand-link" aria-label="Sahabat CPNS — Beranda">
+        <a href="./" class="brand-link" aria-label="Sahabat CPNS — Beranda">
           <img src="logos/logo-Sahabat-CPNS-logo-with-text-default.svg" alt="Sahabat CPNS" width="142" height="42" class="brand-logo">
         </a>
 
         <nav aria-label="Navigasi utama" class="nav-pill">
-          <a href="#top" class="nav-pill__item is-active" aria-current="page">Beranda</a>
-          <a href="#features" class="nav-pill__item">Fitur CAT</a>
-          <a href="#smarter-way" class="nav-pill__item">Keunggulan</a>
-          <a href="#bundling" class="nav-pill__item">Paket &amp; Harga</a>
-          <a href="#footer" class="nav-pill__item">Kontak</a>
+          <a href="./" class="nav-pill__item is-active" aria-current="page">Beranda</a>
+          <button type="button" class="nav-pill__item" data-scroll-target="features">Fitur CAT</button>
+          <button type="button" class="nav-pill__item" data-scroll-target="smarter-way">Keunggulan</button>
+          <button type="button" class="nav-pill__item" data-scroll-target="bundling">Paket &amp; Harga</button>
+          <button type="button" class="nav-pill__item" data-scroll-target="footer">Kontak</button>
         </nav>
 
         <div class="header-actions">
-          <a href="app/#/login" class="btn btn--primary">Masuk Portal</a>
+          <a href="app/login" class="btn btn--primary">Masuk Portal</a>
           <button type="button" class="mobile-menu-btn" id="mobile-menu-toggle" aria-expanded="false" aria-controls="mobile-nav-drawer" aria-label="Buka menu navigasi">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="4" y1="7" x2="20" y2="7"></line>
@@ -51,12 +51,12 @@
 
       <div class="container" id="mobile-nav-drawer" hidden>
         <nav aria-label="Navigasi mobile" class="mobile-drawer">
-          <a href="#top" class="mobile-drawer__link">Beranda</a>
-          <a href="#features" class="mobile-drawer__link">Fitur CAT</a>
-          <a href="#smarter-way" class="mobile-drawer__link">Keunggulan</a>
-          <a href="#bundling" class="mobile-drawer__link">Paket &amp; Harga</a>
-          <a href="#kurikulum" class="mobile-drawer__link">Kurikulum 2026</a>
-          <a href="#footer" class="mobile-drawer__link">Kontak</a>
+          <a href="./" class="mobile-drawer__link">Beranda</a>
+          <button type="button" class="mobile-drawer__link" data-scroll-target="features">Fitur CAT</button>
+          <button type="button" class="mobile-drawer__link" data-scroll-target="smarter-way">Keunggulan</button>
+          <button type="button" class="mobile-drawer__link" data-scroll-target="bundling">Paket &amp; Harga</button>
+          <button type="button" class="mobile-drawer__link" data-scroll-target="kurikulum">Kurikulum 2026</button>
+          <button type="button" class="mobile-drawer__link" data-scroll-target="footer">Kontak</button>
         </nav>
       </div>
 
@@ -75,8 +75,8 @@
             </p>
 
             <div class="hero-ctas">
-              <a href="app/#/tryout" class="btn btn--accent">Mulai Simulasi CAT</a>
-              <a href="app/#/drilling" class="btn btn--secondary">Buka Drilling Soal</a>
+              <a href="app/tryout" class="btn btn--accent">Mulai Simulasi CAT</a>
+              <a href="app/drilling" class="btn btn--secondary">Buka Drilling Soal</a>
             </div>
           </div>
 
@@ -87,7 +87,7 @@
                 <img src="logos/logo-Sahabat-CPNS-logo-with-text-default.svg" alt="" width="118" height="35" style="height:26px;width:auto;">
               </div>
 
-              <form class="preview-search" id="preview-quick-search" action="app/#/tryout" method="get">
+              <form class="preview-search" id="preview-quick-search" action="app/tryout" method="get">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--on-surface-variant);flex-shrink:0;" aria-hidden="true">
                   <circle cx="11" cy="11" r="8"></circle>
                   <path d="m21 21-4.3-4.3"></path>
@@ -98,7 +98,7 @@
               </form>
 
               <div class="preview-user">
-                <a href="app/#/materi" class="label-md" style="color:var(--on-surface-variant);">Ruang Belajar</a>
+                <a href="app/materi" class="label-md" style="color:var(--on-surface-variant);">Ruang Belajar</a>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--on-surface-variant);" aria-hidden="true">
                   <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
                   <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
@@ -114,7 +114,7 @@
             </div>
 
             <div class="preview-subnav" aria-label="Pintasan modul workspace">
-              <a href="app/#/formasi" class="is-current">
+              <a href="app/formasi" class="is-current">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect width="7" height="7" x="3" y="3" rx="1"></rect>
                   <rect width="7" height="7" x="14" y="3" rx="1"></rect>
@@ -123,11 +123,11 @@
                 </svg>
                 <span>Formasi 2026</span>
               </a>
-              <a href="app/#/dashboard" class="is-current">Dashboard</a>
-              <a href="app/#/tryout">Tryout CAT SKD</a>
-              <a href="app/#/drilling">Drilling Soal</a>
-              <a href="app/#/materi">Materi 26 Sub-Topik</a>
-              <a href="app/#/analisa">Analisa 3x SKB</a>
+              <a href="app/dashboard" class="is-current">Dashboard</a>
+              <a href="app/tryout">Tryout CAT SKD</a>
+              <a href="app/drilling">Drilling Soal</a>
+              <a href="app/materi">Materi 26 Sub-Topik</a>
+              <a href="app/analisa">Analisa 3x SKB</a>
             </div>
 
             <div class="preview-body">
@@ -141,7 +141,7 @@
                 </div>
 
                 <div class="preview-side-menu">
-                  <a href="app/#/dashboard" class="preview-side-link is-active">
+                  <a href="app/dashboard" class="preview-side-link is-active">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect width="7" height="9" x="3" y="3" rx="1"></rect>
                       <rect width="7" height="5" x="14" y="3" rx="1"></rect>
@@ -150,14 +150,14 @@
                     </svg>
                     <span>Dashboard SKD</span>
                   </a>
-                  <a href="app/#/tryout" class="preview-side-link">
+                  <a href="app/tryout" class="preview-side-link">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
                       <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
                     </svg>
                     <span>22 Paket Tryout</span>
                   </a>
-                  <a href="app/#/tryout/riwayat" class="preview-side-link">
+                  <a href="app/tryout/riwayat" class="preview-side-link">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M3 3v18h18"></path>
                       <path d="m19 9-5 5-4-4-3 3"></path>
@@ -174,7 +174,7 @@
                 </div>
 
                 <div class="subtest-grid">
-                  <a href="app/#/materi/twk-nasionalisme" class="subtest-card">
+                  <a href="app/materi/twk-nasionalisme" class="subtest-card">
                     <div class="subtest-cover subtest-cover--twk">
                       <span class="subtest-badge">TWK · 30 Soal</span>
                       <div class="subtest-meta-ui">
@@ -188,7 +188,7 @@
                     </div>
                   </a>
 
-                  <a href="app/#/materi/tiu-verbal-analitis" class="subtest-card">
+                  <a href="app/materi/tiu-verbal-analitis" class="subtest-card">
                     <div class="subtest-cover subtest-cover--tiu">
                       <span class="subtest-badge">TIU · 35 Soal</span>
                       <div class="subtest-meta-ui">
@@ -202,7 +202,7 @@
                     </div>
                   </a>
 
-                  <a href="app/#/materi/tkp-pelayanan-publik" class="subtest-card">
+                  <a href="app/materi/tkp-pelayanan-publik" class="subtest-card">
                     <div class="subtest-cover subtest-cover--tkp">
                       <span class="subtest-badge">TKP · 45 Soal</span>
                       <div class="subtest-meta-ui">
@@ -503,7 +503,7 @@
               </div>
 
               <footer class="pricing-card__foot">
-                <a href="app/#/tryout/019488a0-0005-7000-8000-000000000001" class="pricing-btn pricing-btn--outline">
+                <a href="app/tryout/019488a0-0005-7000-8000-000000000001" class="pricing-btn pricing-btn--outline">
                   <span>Mulai TO Gratis</span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
                 </a>
@@ -633,7 +633,7 @@
               </div>
 
               <footer class="pricing-card__foot">
-                <a id="hp-tier-cta" href="app/#/paket" class="pricing-btn pricing-btn--soft">
+                <a id="hp-tier-cta" href="app/paket" class="pricing-btn pricing-btn--soft">
                   <span>Pilih Paket TO</span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
                 </a>
@@ -697,7 +697,7 @@
               </div>
 
               <footer class="pricing-card__foot">
-                <a href="app/#/paket" class="pricing-btn pricing-btn--solid">
+                <a href="app/paket" class="pricing-btn pricing-btn--solid">
                   <span>Ambil Paket Lengkap</span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
                 </a>
@@ -794,7 +794,7 @@
         </div>
 
         <div style="margin-top:32px;">
-          <a href="app/#/materi" class="btn btn--accent">Jelajahi 26 Modul Materi</a>
+          <a href="app/materi" class="btn btn--accent">Jelajahi 26 Modul Materi</a>
         </div>
       </section>
     </main>
@@ -819,7 +819,7 @@
 
         <div class="footer-columns">
           <div style="display:flex;flex-direction:column;gap:14px;">
-            <a href="#top" class="brand-link" aria-label="Sahabat CPNS — Kembali ke atas">
+            <a href="./" class="brand-link" aria-label="Sahabat CPNS — Kembali ke atas">
               <img src="logos/logo-Sahabat-CPNS-logo-with-text-black-white.svg" alt="Sahabat CPNS" width="142" height="42" loading="lazy" style="height:34px;width:auto;">
             </a>
             <p class="body-md" style="color:var(--on-dark-muted);max-width:34ch;">Platform simulasi CAT BKN, drilling 3.052 soal, dan pemetaan formasi mandiri untuk pejuang CPNS 2026.</p>
@@ -833,17 +833,17 @@
 
           <div class="footer-links">
             <h3 class="title-md" style="color:var(--on-primary);">Jelajahi</h3>
-            <a href="#top">Beranda</a>
-            <a href="#features">Fitur CAT</a>
-            <a href="#smarter-way">Keunggulan</a>
-            <a href="#bundling">Paket &amp; Harga</a>
+            <a href="./">Beranda</a>
+            <button type="button" data-scroll-target="features">Fitur CAT</button>
+            <button type="button" data-scroll-target="smarter-way">Keunggulan</button>
+            <button type="button" data-scroll-target="bundling">Paket &amp; Harga</button>
           </div>
 
           <div class="footer-links">
             <h3 class="title-md" style="color:var(--on-primary);">Portal &amp; Legal</h3>
-            <a href="app/#/tryout">Tryout CAT SKD</a>
-            <a href="app/#/drilling">Drilling Soal</a>
-            <a href="app/#/materi">Materi 26 Sub-Topik</a>
+            <a href="app/tryout">Tryout CAT SKD</a>
+            <a href="app/drilling">Drilling Soal</a>
+            <a href="app/materi">Materi 26 Sub-Topik</a>
             <a href="privacy">Kebijakan Privasi</a>
             <a href="terms">Ketentuan Layanan</a>
           </div>
@@ -854,7 +854,7 @@
           <div style="display:flex;align-items:center;gap:16px;">
             <a href="privacy" class="label-sm">Privasi</a>
             <a href="terms" class="label-sm">Ketentuan</a>
-            <a href="app/#/dashboard" class="label-sm">Workspace</a>
+            <a href="app/dashboard" class="label-sm">Workspace</a>
           </div>
           <span class="label-sm">Bahasa Indonesia</span>
         </div>
@@ -873,13 +873,23 @@
           menuBtn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
           drawer.hidden = isOpen;
         });
-        drawer.querySelectorAll('a').forEach((link) => {
+        drawer.querySelectorAll('a, button[data-scroll-target]').forEach((link) => {
           link.addEventListener('click', () => {
             menuBtn.setAttribute('aria-expanded', 'false');
             drawer.hidden = true;
           });
         });
       }
+
+      document.querySelectorAll('[data-scroll-target]').forEach((trigger) => {
+        trigger.addEventListener('click', () => {
+          const targetId = trigger.getAttribute('data-scroll-target');
+          const el = targetId ? document.getElementById(targetId) : null;
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      });
 
       // 2. Embedded preview quick search router
       const searchForm = document.getElementById('preview-quick-search');
@@ -889,11 +899,11 @@
           e.preventDefault();
           const q = searchInput.value.trim().toLowerCase();
           if (q.includes('formasi') || q.includes('skb')) {
-            window.location.href = 'app/#/formasi';
+            window.location.href = 'app/formasi';
           } else if (q.includes('materi') || q.includes('twk') || q.includes('tiu') || q.includes('tkp')) {
-            window.location.href = 'app/#/materi';
+            window.location.href = 'app/materi';
           } else {
-            window.location.href = 'app/#/tryout';
+            window.location.href = 'app/tryout';
           }
         });
       }
@@ -957,7 +967,7 @@
           if (hpNote) hpNote.textContent = note;
           if (hpInlineLabel) hpInlineLabel.textContent = label;
           if (hpInlineDrilling) hpInlineDrilling.textContent = drilling.toLowerCase();
-          if (hpTierCta) hpTierCta.setAttribute('href', `app/#/paket?tier=${encodeURIComponent(tierId)}`);
+          if (hpTierCta) hpTierCta.setAttribute('href', `app/paket?tier=${encodeURIComponent(tierId)}`);
         };
 
         tierPills.forEach((pill, idx) => {

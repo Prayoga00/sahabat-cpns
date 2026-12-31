@@ -121,16 +121,29 @@ describe("PricingSection", () => {
       path.join(root, "src/app/pages/LoginPage.tsx"),
       "utf8"
     );
+    const trackApi = fs.readFileSync(
+      path.join(root, "api/profile/track.ts"),
+      "utf8"
+    );
+    const appTsx = fs.readFileSync(
+      path.join(root, "src/app/App.tsx"),
+      "utf8"
+    );
     const vercelConfig = JSON.parse(
       fs.readFileSync(path.join(root, "vercel.json"), "utf8")
     ) as { cleanUrls?: boolean };
 
     expect(vercelConfig.cleanUrls).toBe(true);
+    expect(appTsx).toContain("BrowserRouter");
+    expect(appTsx).not.toContain("HashRouter");
+    expect(trackApi).not.toContain("/#/");
     for (const html of [indexHtml, privacyHtml, termsHtml]) {
       expect(html).not.toMatch(/href=["'][^"']*\.html(?:[#?"'])/i);
       expect(html).not.toMatch(/action=["'][^"']*\.html(?:[#?"'])/i);
       expect(html).not.toMatch(/location\.href\s*=\s*['"][^'"]*\.html/i);
+      expect(html).not.toContain("#/");
     }
+    expect(indexHtml).not.toMatch(/href=["']#(?:top|features|smarter-way|bundling|kurikulum|footer)["']/i);
     expect(loginPage).not.toContain('privacy.html');
     expect(loginPage).not.toContain('terms.html');
   });

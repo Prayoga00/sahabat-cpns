@@ -80,6 +80,10 @@ function staticLandingHtmlPlugin(): Plugin {
           fs.mkdirSync(dir, { recursive: true });
           fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
         }
+        const spaHtml = path.join(outDir, 'app/index.html');
+        if (fs.existsSync(spaHtml)) {
+          fs.copyFileSync(spaHtml, path.join(outDir, '404.html'));
+        }
       }
     },
   };

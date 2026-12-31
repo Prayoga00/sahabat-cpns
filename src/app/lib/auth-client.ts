@@ -483,8 +483,11 @@ export async function consumeGoogleOAuthCallbackIfPresent(): Promise<AuthLoginOu
     // ignore
   }
 
-  // Bersihkan query code / access_token dari address bar agar HashRouter tetap bersih
-  const cleanUrl = `${window.location.origin}${window.location.pathname}#/login`;
+  // Bersihkan query code / access_token dari address bar untuk URL portal tanpa hash
+  const cleanPath = window.location.pathname.endsWith("/login")
+    ? window.location.pathname
+    : `${window.location.pathname.replace(/\/+$/, "")}/login`;
+  const cleanUrl = `${window.location.origin}${cleanPath}`;
   window.history.replaceState(null, "", cleanUrl);
 
   if (!(await hasPersistentApi())) return null;

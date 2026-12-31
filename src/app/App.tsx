@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { type ReactNode, useEffect } from "react";
-import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AppLayout } from "@/app/components/AppLayout";
 import {
   consumeGoogleOAuthCallbackIfPresent,
   fetchCurrentSession,
 } from "@/app/lib/auth-client";
 import { setActiveScopeUser, subscribeUnauthorized } from "@/app/lib/auth-scope";
+import { getClientRuntimeEnv } from "@/app/lib/exam-helpers";
 import { AnalyticsPage } from "@/app/pages/AnalyticsPage";
 import { DashboardPage } from "@/app/pages/DashboardPage";
 import { DrillingPage } from "@/app/pages/DrillingPage";
@@ -169,7 +170,23 @@ function OptionalPortalPricingRoute() {
   return <PaketPage isAuthenticated={false} />;
 }
 
+function resolveAppBasename(): string {
+  const rawBase = getClientRuntimeEnv().BASE_URL ?? "/";
+  const cleanBase = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
+  return `${cleanBase}/app`;
+}
+
 export function App() {
+  const basename = resolveAppBasename();
+
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (hash.startsWith("#/")) {
+      const target = `${basename}${hash.slice(1)}`;
+      window.history.replaceState(null, "", target);
+    }
+  }, [basename]);
+
   return (
     <ThemeProvider
       attribute="class"
@@ -179,7 +196,7 @@ export function App() {
     >
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delayDuration={200}>
-          <HashRouter>
+          <BrowserRouter basename={basename}>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<LoginPage />} />
@@ -232,7 +249,7 @@ export function App() {
                 }
               />
             </Routes>
-          </HashRouter>
+          </BrowserRouter>
           <Toaster position="bottom-right" richColors closeButton />
         </TooltipProvider>
       </QueryClientProvider>

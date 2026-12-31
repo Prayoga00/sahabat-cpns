@@ -410,7 +410,11 @@ button {
   align-items: center;
   min-height: 36px;
   padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   border-radius: var(--radius-full);
+  font: inherit;
   font-size: 12px;
   line-height: 16px;
   letter-spacing: 0.2px;
@@ -469,9 +473,15 @@ button {
 .mobile-drawer__link {
   display: flex;
   align-items: center;
+  width: 100%;
   min-height: 44px;
   padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
   border-radius: var(--radius-md);
+  font: inherit;
   font-size: 14px;
   font-weight: 600;
   color: var(--on-surface);
@@ -1565,16 +1575,24 @@ button {
   gap: 10px;
 }
 
-.footer-links a {
+.footer-links a,
+.footer-links button {
   display: inline-flex;
   align-items: center;
   min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
   font-size: 14px;
   color: var(--on-dark-muted);
   transition: color 150ms ease-out;
 }
 
-.footer-links a:hover {
+.footer-links a:hover,
+.footer-links button:hover {
   color: var(--on-primary);
 }
 

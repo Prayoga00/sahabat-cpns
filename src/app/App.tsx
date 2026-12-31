@@ -7,6 +7,7 @@ import {
   consumeGoogleOAuthCallbackIfPresent,
   fetchCurrentSession,
 } from "@/app/lib/auth-client";
+import { buildLoginRedirectUrl } from "@/app/lib/auth-redirect";
 import { setActiveScopeUser, subscribeUnauthorized } from "@/app/lib/auth-scope";
 import { getClientRuntimeEnv } from "@/app/lib/exam-helpers";
 import { AnalyticsPage } from "@/app/pages/AnalyticsPage";
@@ -36,71 +37,49 @@ const queryClient = new QueryClient({
   },
 });
 
-function buildLoginRedirectUrl(
-  pathname: string,
-  search: string,
-  expired = false
-): string {
-  const params = new URLSearchParams();
-  const fullTarget = `${pathname}${search}`;
-  if (fullTarget && fullTarget !== "/login" && fullTarget !== "/register") {
-    params.set("redirect", fullTarget);
+async function fetchPortalSessionWithOAuthCallback() {
+  const search = window.location.search;
+  const hash = window.location.hash;
+  if (search.includes("code=") || hash.includes("access_token=")) {
+    try {
+      const oauthOutcome = await consumeGoogleOAuthCallbackIfPresent();
+      if (oauthOutcome) {
+        if (oauthOutcome.authenticated) {
+          return {
+            authenticated: true as const,
+            googleOAuthEnabled: true,
+            aal: oauthOutcome.aal ?? ("aal1" as const),
+            mfaEnabled:
+              oauthOutcome.mfaEnabled ?? oauthOutcome.aal === "aal2",
+            user: oauthOutcome.user,
+            appliedRegulation: oauthOutcome.appliedRegulation,
+            authMode: "supabase" as const,
+          };
+        }
+        if (oauthOutcome.mfaRequired) {
+          return {
+            authenticated: false as const,
+            mfaRequired: true as const,
+            mfaFactorId: oauthOutcome.mfaFactorId,
+            pendingEmail: oauthOutcome.pendingEmail,
+            googleOAuthEnabled: true,
+            user: null,
+            appliedRegulation: null,
+            authMode: "supabase" as const,
+          };
+        }
+      }
+    } catch {
+      // Fall through to normal session check
+    }
   }
-  if (expired) {
-    params.set("expired", "1");
-  }
-  const qs = params.toString();
-  return qs ? `/login?${qs}` : "/login";
+  return fetchCurrentSession();
 }
 
-function PortalAuthGuard({ children }: { children: ReactNode }) {
+function useUnauthorizedRedirectEffect() {
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
-
-  const { data: session, isLoading } = useQuery({
-    queryKey: ["auth-session"],
-    queryFn: async () => {
-      const search = window.location.search;
-      const hash = window.location.hash;
-      if (search.includes("code=") || hash.includes("access_token=")) {
-        try {
-          const oauthOutcome = await consumeGoogleOAuthCallbackIfPresent();
-          if (oauthOutcome) {
-            if (oauthOutcome.authenticated) {
-              return {
-                authenticated: true as const,
-                googleOAuthEnabled: true,
-                aal: oauthOutcome.aal ?? ("aal1" as const),
-                mfaEnabled:
-                  oauthOutcome.mfaEnabled ?? oauthOutcome.aal === "aal2",
-                user: oauthOutcome.user,
-                appliedRegulation: oauthOutcome.appliedRegulation,
-                authMode: "supabase" as const,
-              };
-            }
-            if (oauthOutcome.mfaRequired) {
-              return {
-                authenticated: false as const,
-                mfaRequired: true as const,
-                mfaFactorId: oauthOutcome.mfaFactorId,
-                pendingEmail: oauthOutcome.pendingEmail,
-                googleOAuthEnabled: true,
-                user: null,
-                appliedRegulation: null,
-                authMode: "supabase" as const,
-              };
-            }
-          }
-        } catch {
-          // Fall through to normal session check
-        }
-      }
-      return fetchCurrentSession();
-    },
-    staleTime: 30_000,
-    retry: false,
-  });
 
   useEffect(() => {
     return subscribeUnauthorized(() => {
@@ -111,11 +90,27 @@ function PortalAuthGuard({ children }: { children: ReactNode }) {
         appliedRegulation: null,
         authMode: "supabase",
       });
-      navigate(buildLoginRedirectUrl(location.pathname, location.search, true), {
-        replace: true,
-      });
+      navigate(
+        buildLoginRedirectUrl(`${location.pathname}${location.search}`, {
+          expired: true,
+        }),
+        { replace: true }
+      );
     });
   }, [location.pathname, location.search, navigate, qc]);
+}
+
+function PortalAuthGuard({ children }: { children: ReactNode }) {
+  const location = useLocation();
+
+  const { data: session, isLoading } = useQuery({
+    queryKey: ["auth-session"],
+    queryFn: fetchPortalSessionWithOAuthCallback,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  useUnauthorizedRedirectEffect();
 
   if (isLoading) {
     return (
@@ -131,7 +126,7 @@ function PortalAuthGuard({ children }: { children: ReactNode }) {
   if (!session?.authenticated) {
     return (
       <Navigate
-        to={buildLoginRedirectUrl(location.pathname, location.search)}
+        to={buildLoginRedirectUrl(`${location.pathname}${location.search}`)}
         replace
       />
     );
@@ -143,10 +138,12 @@ function PortalAuthGuard({ children }: { children: ReactNode }) {
 function OptionalPortalPricingRoute() {
   const { data: session, isLoading } = useQuery({
     queryKey: ["auth-session"],
-    queryFn: fetchCurrentSession,
+    queryFn: fetchPortalSessionWithOAuthCallback,
     staleTime: 30_000,
     retry: false,
   });
+
+  useUnauthorizedRedirectEffect();
 
   if (isLoading) {
     return (

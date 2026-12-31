@@ -1,4 +1,5 @@
 import { hasPersistentApi } from "@/app/lib/api-client";
+import { sanitizeRedirectTarget } from "@/app/lib/auth-redirect";
 import { setActiveScopeUser } from "@/app/lib/auth-scope";
 import { resetDrillingClientCacheForTests } from "@/app/lib/drilling-client";
 import {
@@ -25,6 +26,7 @@ import type { EducationLevel, UserProfileRecord } from "@/types/domain";
 const LOCAL_ACCOUNTS_KEY = "sahabat_cpns_local_auth_accounts_v1";
 const LOCAL_ACTIVE_SESSION_KEY = "sahabat_cpns_local_auth_session_v1";
 const PKCE_VERIFIER_STORAGE_KEY = "sahabat_cpns_oauth_pkce_verifier_v1";
+const OAUTH_REDIRECT_STORAGE_KEY = "sahabat_cpns_oauth_redirect_v1";
 
 interface LocalTotpFactor {
   id: string;
@@ -426,7 +428,9 @@ export async function registerAccount(input: {
   };
 }
 
-export async function startGoogleOAuthSignIn(): Promise<void> {
+export async function startGoogleOAuthSignIn(
+  intendedRedirect?: string
+): Promise<void> {
   if (!(await hasPersistentApi())) {
     throw new AuthClientError(
       "Login Google OAuth memerlukan deployment dengan Supabase Auth aktif. Silakan daftar menggunakan alamat Gmail pada formulir di atas.",
@@ -438,6 +442,12 @@ export async function startGoogleOAuthSignIn(): Promise<void> {
   const { codeVerifier, codeChallenge } = await createPkceChallenge();
   try {
     window.sessionStorage.setItem(PKCE_VERIFIER_STORAGE_KEY, codeVerifier);
+    const safeRedirect = sanitizeRedirectTarget(intendedRedirect);
+    if (safeRedirect && safeRedirect !== "/dashboard") {
+      window.sessionStorage.setItem(OAUTH_REDIRECT_STORAGE_KEY, safeRedirect);
+    } else {
+      window.sessionStorage.removeItem(OAUTH_REDIRECT_STORAGE_KEY);
+    }
   } catch {
     // ignore storage errors
   }
@@ -461,7 +471,9 @@ export async function startGoogleOAuthSignIn(): Promise<void> {
   window.location.assign(res.url);
 }
 
-export async function consumeGoogleOAuthCallbackIfPresent(): Promise<AuthLoginOutcome | null> {
+export async function consumeGoogleOAuthCallbackIfPresent(): Promise<
+  (AuthLoginOutcome & { redirectTo?: string }) | null
+> {
   if (typeof window === "undefined") return null;
 
   const searchParams = new URLSearchParams(window.location.search);
@@ -475,19 +487,34 @@ export async function consumeGoogleOAuthCallbackIfPresent(): Promise<AuthLoginOu
   }
 
   let codeVerifier = "";
+  let savedRedirect = "";
   try {
     codeVerifier =
       window.sessionStorage.getItem(PKCE_VERIFIER_STORAGE_KEY) ?? "";
     window.sessionStorage.removeItem(PKCE_VERIFIER_STORAGE_KEY);
+    const rawSavedRedirect =
+      window.sessionStorage.getItem(OAUTH_REDIRECT_STORAGE_KEY) ??
+      searchParams.get("redirect") ??
+      "";
+    window.sessionStorage.removeItem(OAUTH_REDIRECT_STORAGE_KEY);
+    const candidate = sanitizeRedirectTarget(rawSavedRedirect);
+    if (rawSavedRedirect && candidate !== "/dashboard") {
+      savedRedirect = candidate;
+    } else if (rawSavedRedirect.startsWith("/dashboard")) {
+      savedRedirect = "/dashboard";
+    }
   } catch {
     // ignore
   }
 
-  // Bersihkan query code / access_token dari address bar untuk URL portal tanpa hash
+  // Bersihkan query code / access_token dari address bar sambil mempertahankan ?redirect=
   const cleanPath = window.location.pathname.endsWith("/login")
     ? window.location.pathname
     : `${window.location.pathname.replace(/\/+$/, "")}/login`;
-  const cleanUrl = `${window.location.origin}${cleanPath}`;
+  const cleanSearch = savedRedirect
+    ? `?redirect=${encodeURIComponent(savedRedirect)}`
+    : "";
+  const cleanUrl = `${window.location.origin}${cleanPath}${cleanSearch}`;
   window.history.replaceState(null, "", cleanUrl);
 
   if (!(await hasPersistentApi())) return null;
@@ -503,7 +530,10 @@ export async function consumeGoogleOAuthCallbackIfPresent(): Promise<AuthLoginOu
   });
 
   applyAuthenticatedScope(result.authenticated ? result.user : null);
-  return result;
+  return {
+    ...result,
+    ...(savedRedirect ? { redirectTo: savedRedirect } : {}),
+  };
 }
 
 export async function enrollAuthenticatorTotp(

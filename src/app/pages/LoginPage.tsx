@@ -41,6 +41,10 @@ import {
   requestPasswordResetEmail,
   startGoogleOAuthSignIn,
 } from "@/app/lib/auth-client";
+import {
+  describeRedirectDestination,
+  getSafeRedirectTarget,
+} from "@/app/lib/auth-redirect";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -102,20 +106,6 @@ function GoogleLogoMark() {
   );
 }
 
-function getSafeRedirectTarget(search: string): string {
-  const params = new URLSearchParams(search);
-  const raw = params.get("redirect") ?? "/dashboard";
-  if (
-    !raw.startsWith("/") ||
-    raw.startsWith("//") ||
-    raw.startsWith("/login") ||
-    raw.startsWith("/register")
-  ) {
-    return "/dashboard";
-  }
-  return raw;
-}
-
 function isValidEmailFormat(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
 }
@@ -140,9 +130,12 @@ export function LoginPage() {
   const queryClient = useQueryClient();
   const { resolvedTheme, setTheme } = useTheme();
 
-  const initialMode: AuthMode = location.pathname.startsWith("/register")
-    ? "register"
-    : "login";
+  const searchParamsForMode = new URLSearchParams(location.search);
+  const initialMode: AuthMode =
+    location.pathname.startsWith("/register") ||
+    searchParamsForMode.get("mode") === "register"
+      ? "register"
+      : "login";
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -165,6 +158,9 @@ export function LoginPage() {
   const [mfaChallenge, setMfaChallenge] = useState<MfaChallengeState | null>(null);
   const [postRegisterMfa, setPostRegisterMfa] =
     useState<PostRegisterMfaState | null>(null);
+  const [oauthRedirectTarget, setOauthRedirectTarget] = useState<string | null>(
+    null
+  );
 
   const phoneRef = useRef<HTMLInputElement>(null);
   const fullNameRef = useRef<HTMLInputElement>(null);
@@ -175,7 +171,10 @@ export function LoginPage() {
 
   const headingId = useId();
   const totpOptInId = useId();
-  const redirectTarget = getSafeRedirectTarget(location.search);
+  const redirectTarget = oauthRedirectTarget ?? getSafeRedirectTarget(location.search);
+  const redirectGuidance = describeRedirectDestination(location.search);
+  const isSessionExpired =
+    new URLSearchParams(location.search).get("expired") === "1";
 
   const {
     data: sessionData,
@@ -189,6 +188,14 @@ export function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    if (
+      location.pathname.startsWith("/register") ||
+      params.get("mode") === "register"
+    ) {
+      setMode("register");
+    } else if (location.pathname.startsWith("/login") && params.get("mode") === "login") {
+      setMode("login");
+    }
     if (params.get("expired") === "1") {
       setServerError(
         "Sesi login Anda telah berakhir atau tidak valid. Silakan masuk kembali."
@@ -199,7 +206,7 @@ export function LoginPage() {
     if (oauthErr) {
       setServerError(oauthErr);
     }
-  }, [location.search]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     let active = true;
@@ -213,8 +220,11 @@ export function LoginPage() {
     consumeGoogleOAuthCallbackIfPresent()
       .then(async (outcome) => {
         if (!active || !outcome) return;
+        if (outcome.redirectTo) {
+          setOauthRedirectTarget(outcome.redirectTo);
+        }
         if (outcome.authenticated) {
-          await completeAuthAndNavigate(outcome);
+          await completeAuthAndNavigate(outcome, outcome.redirectTo);
         } else if (outcome.mfaRequired) {
           setMfaChallenge({
             factorId: outcome.mfaFactorId,
@@ -348,7 +358,10 @@ export function LoginPage() {
     }
   };
 
-  const completeAuthAndNavigate = async (authRes: AuthSuccessResponse) => {
+  const completeAuthAndNavigate = async (
+    authRes: AuthSuccessResponse,
+    explicitRedirect?: string
+  ) => {
     queryClient.clear();
     queryClient.setQueryData(["auth-session"], {
       authenticated: true,
@@ -359,7 +372,7 @@ export function LoginPage() {
       authMode: "supabase",
     });
     toast.success(`Selamat datang, ${authRes.user.fullName}!`);
-    navigate(redirectTarget, { replace: true });
+    navigate(explicitRedirect || redirectTarget, { replace: true });
   };
 
   const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -475,7 +488,7 @@ export function LoginPage() {
     setOauthSetupNotice(null);
     setIsGoogleLoading(true);
     try {
-      await startGoogleOAuthSignIn();
+      await startGoogleOAuthSignIn(redirectTarget);
     } catch (err) {
       if (
         err instanceof AuthClientError &&
@@ -627,6 +640,30 @@ export function LoginPage() {
             </CardHeader>
 
             <CardContent className="space-y-4 px-6 pb-7 sm:px-8">
+              {redirectGuidance && !isSessionExpired && !serverError && !mfaChallenge && !postRegisterMfa && (
+                <Alert
+                  role="status"
+                  className="border-primary/25 bg-primary/5 text-foreground"
+                >
+                  <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+                  <AlertTitle className="font-bold text-foreground">
+                    {redirectGuidance.title}
+                  </AlertTitle>
+                  <AlertDescription className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+                    <p>{redirectGuidance.description}</p>
+                    {mode === "login" && (
+                      <button
+                        type="button"
+                        onClick={() => switchMode("register")}
+                        className="inline-flex cursor-pointer items-center font-bold text-primary hover:underline"
+                      >
+                        Belum punya akun? Daftar gratis dengan Gmail sekarang →
+                      </button>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
+
               {serverError && (
                 <Alert variant="destructive" role="alert">
                   <AlertCircle className="size-4" aria-hidden="true" />

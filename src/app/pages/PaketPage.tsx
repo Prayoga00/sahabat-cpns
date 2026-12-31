@@ -1,10 +1,12 @@
 import {
   ArrowLeft,
   ArrowRight,
+  ShieldCheck,
   Sparkles,
+  UserPlus,
 } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CheckoutDialog } from "@/app/components/CheckoutDialog";
 import { EntitlementBar } from "@/app/components/EntitlementBar";
@@ -14,8 +16,13 @@ import {
   type FlexibleTierId,
   type PricingSelectionPayload,
 } from "@/app/components/PricingSection";
-import { mapTierToBillingCode } from "@/app/lib/api-client";
+import { BILLING_BY_CODE, mapTierToBillingCode } from "@/app/lib/api-client";
+import {
+  buildLoginRedirectUrl,
+  buildPostLoginPaketUrl,
+} from "@/app/lib/auth-redirect";
 import { resolvePublicUrl } from "@/app/lib/exam-helpers";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,7 +42,8 @@ export interface PaketPageProps {
 
 export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const tierParam = searchParams.get("tier");
   const initialTierId: FlexibleTierId = FLEXIBLE_TRYOUT_TIERS.some(
     (t) => t.id === tierParam
@@ -47,18 +55,39 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
   const [checkoutCode, setCheckoutCode] =
     useState<PackageBillingCode | null>(null);
 
-  const navigateOrPromptLogin = (targetPath: string) => {
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const rawCheckout = searchParams.get("checkout");
+    if (!rawCheckout) return;
+    const normalizedCode = rawCheckout.trim().toUpperCase() as PackageBillingCode;
+    if (BILLING_BY_CODE.has(normalizedCode)) {
+      setCheckoutCode(normalizedCode);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("checkout");
+    setSearchParams(nextParams, { replace: true });
+  }, [isAuthenticated, searchParams, setSearchParams]);
+
+  const currentPaketPath = `${location.pathname}${location.search}`;
+
+  const navigateOrPromptLogin = (
+    targetPath: string,
+    mode: "login" | "register" = "login"
+  ) => {
     if (isAuthenticated) {
       navigate(targetPath);
       return;
     }
-    const params = new URLSearchParams({ redirect: targetPath });
-    navigate(`/login?${params.toString()}`);
+    navigate(buildLoginRedirectUrl(targetPath, { mode }));
   };
 
   const handleSelectPlan = (selection: PricingSelectionPayload) => {
     if (selection.planId === "free-trial") {
-      toast.success("Membuka Try Out Gratis — Paket Nomor 1");
+      if (!isAuthenticated) {
+        toast.info("Masuk atau daftar gratis untuk memulai Try Out Paket #1.");
+      } else {
+        toast.success("Membuka Try Out Gratis — Paket Nomor 1");
+      }
       navigateOrPromptLogin(`/tryout/${DEFAULT_MANDIRI_PACKAGE_ID}`);
       return;
     }
@@ -74,15 +103,65 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
     setSelectedPlan(selection);
   };
 
-  const targetDestination =
-    selectedPlan?.planId === "tryout-flexible"
-      ? (selectedPlan.tier?.targetPath ?? "/tryout")
-      : "/tryout";
+  const selectedPlanBillingCode = selectedPlan
+    ? mapTierToBillingCode(
+        selectedPlan.tier?.id,
+        selectedPlan.planId === "all-access"
+      )
+    : null;
+
+  const postLoginCheckoutTarget = selectedPlan
+    ? buildPostLoginPaketUrl({
+        tierId: selectedPlan.tier?.id ?? (tierParam || undefined),
+        checkoutCode: selectedPlanBillingCode,
+      })
+    : "/paket";
 
   const content = (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      {isAuthenticated && (
+      {isAuthenticated ? (
         <EntitlementBar onQuickUpgrade={() => setCheckoutCode("ALL_ACCESS")} />
+      ) : (
+        <Alert className="rounded-2xl border-blue-200/90 bg-blue-50/80 text-slate-900 dark:border-blue-900/70 dark:bg-blue-950/35 dark:text-slate-100">
+          <ShieldCheck
+            className="size-4 text-blue-600 dark:text-blue-400"
+            aria-hidden="true"
+          />
+          <AlertTitle className="font-heading font-bold text-[#0B1E40] dark:text-white">
+            Mode Pratinjau Paket Belajar (Belum Masuk Akun)
+          </AlertTitle>
+          <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+              Anda dapat membandingkan seluruh paket dan harga di sini. Masuk atau daftar gratis dengan Gmail terlebih dahulu agar transaksi QRIS dan kuota langsung aktif ke akun Anda.
+            </span>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                asChild
+                size="sm"
+                className="min-h-9 rounded-lg bg-blue-600 font-bold text-white hover:bg-blue-700"
+              >
+                <Link to={buildLoginRedirectUrl(currentPaketPath)}>
+                  Masuk Akun
+                </Link>
+              </Button>
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="min-h-9 rounded-lg border-blue-300 bg-white font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+              >
+                <Link
+                  to={buildLoginRedirectUrl(currentPaketPath, {
+                    mode: "register",
+                  })}
+                >
+                  <UserPlus data-icon="inline-start" aria-hidden="true" />
+                  Daftar Gratis
+                </Link>
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       )}
 
       <PricingSection
@@ -138,34 +217,53 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
 
               <div className="px-5 py-4 sm:px-6 sm:py-5">
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  Silakan masuk ke portal akun Sahabat CPNS Anda untuk membuat
-                  invoice QRIS dan mengaktifkan hak akses paket secara otomatis.
+                  Anda belum masuk ke akun portal. Silakan masuk atau daftar gratis dengan Gmail terlebih dahulu — setelah selesai, pembayaran QRIS{" "}
+                  <strong className="font-semibold text-foreground">
+                    {selectedPlan.planName}
+                  </strong>{" "}
+                  akan langsung terbuka untuk aktivasi otomatis.
                 </p>
               </div>
 
-              <DialogFooter className="mx-0 mb-0 shrink-0 gap-3 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:px-6 sm:py-5">
+              <DialogFooter className="mx-0 mb-0 shrink-0 flex-wrap gap-2.5 rounded-b-2xl border-t border-border/70 bg-muted/35 p-5 sm:px-6 sm:py-5">
                 <Button
                   type="button"
                   variant="outline"
                   size="lg"
-                  className="rounded-xl bg-card px-5 font-semibold"
+                  className="rounded-xl bg-card px-4 font-semibold"
                   onClick={() => setSelectedPlan(null)}
                 >
                   Tutup
                 </Button>
                 <Button
                   type="button"
+                  variant="secondary"
                   size="lg"
-                  className="rounded-xl px-6 font-bold"
+                  className="rounded-xl px-4 font-semibold"
                   onClick={() => {
-                    toast.success(
-                      `Masuk ke portal untuk melanjutkan aktivasi ${selectedPlan.planName}.`
+                    toast.info(
+                      `Buat akun gratis untuk melanjutkan aktivasi ${selectedPlan.planName}.`
                     );
                     setSelectedPlan(null);
-                    navigateOrPromptLogin("/paket");
+                    navigateOrPromptLogin(postLoginCheckoutTarget, "register");
                   }}
                 >
-                  Masuk &amp; Lanjutkan Aktivasi
+                  <UserPlus data-icon="inline-start" aria-hidden="true" />
+                  Daftar Gratis
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  className="rounded-xl px-5 font-bold"
+                  onClick={() => {
+                    toast.info(
+                      `Masuk ke portal untuk melanjutkan QRIS ${selectedPlan.planName}.`
+                    );
+                    setSelectedPlan(null);
+                    navigateOrPromptLogin(postLoginCheckoutTarget, "login");
+                  }}
+                >
+                  Masuk &amp; Lanjutkan QRIS
                   <ArrowRight data-icon="inline-end" aria-hidden="true" />
                 </Button>
               </DialogFooter>
@@ -210,10 +308,24 @@ export function PaketPage({ isAuthenticated = true }: PaketPageProps) {
             </Button>
             <Button
               asChild
+              variant="outline"
+              size="sm"
+              className="hidden bg-white font-semibold sm:inline-flex dark:bg-slate-900"
+            >
+              <Link
+                to={buildLoginRedirectUrl(currentPaketPath, { mode: "register" })}
+              >
+                Daftar Gratis
+              </Link>
+            </Button>
+            <Button
+              asChild
               size="sm"
               className="bg-blue-600 font-bold text-white hover:bg-blue-700"
             >
-              <Link to="/login?redirect=/paket">Masuk Portal</Link>
+              <Link to={buildLoginRedirectUrl(currentPaketPath)}>
+                Masuk Portal
+              </Link>
             </Button>
           </div>
         </div>

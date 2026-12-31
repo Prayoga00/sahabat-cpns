@@ -2,11 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import {
   FLEXIBLE_TRYOUT_TIERS,
   PricingSection,
 } from "../src/app/components/PricingSection.js";
+import {
+  buildLoginRedirectUrl,
+  buildPostLoginPaketUrl,
+  describeRedirectDestination,
+  getSafeRedirectTarget,
+  sanitizeRedirectTarget,
+} from "../src/app/lib/auth-redirect.js";
+import { PaketPage } from "../src/app/pages/PaketPage.js";
 
 describe("PricingSection", () => {
   it("merender header, 3 kartu paket, CTA, dan catatan bawah sesuai spesifikasi", () => {
@@ -161,5 +170,57 @@ describe("PricingSection", () => {
     expect(indexHtml).not.toContain(`a[href^="#"]`);
     expect(loginPage).not.toContain('privacy.html');
     expect(loginPage).not.toContain('terms.html');
+  });
+
+  it("alur pralogin menjaga query paket/checkout dan mencegah redirect terbuka", () => {
+    const targetPaket = buildPostLoginPaketUrl({
+      tierId: "bundling-3",
+      checkoutCode: "BUNDLING_3",
+    });
+    expect(targetPaket).toBe("/paket?tier=bundling-3&checkout=BUNDLING_3");
+
+    const loginUrl = buildLoginRedirectUrl(targetPaket);
+    expect(loginUrl).toBe(
+      "/login?redirect=%2Fpaket%3Ftier%3Dbundling-3%26checkout%3DBUNDLING_3"
+    );
+
+    const registerUrl = buildLoginRedirectUrl(targetPaket, { mode: "register" });
+    expect(registerUrl).toBe(
+      "/register?redirect=%2Fpaket%3Ftier%3Dbundling-3%26checkout%3DBUNDLING_3"
+    );
+
+    expect(getSafeRedirectTarget(`?redirect=${encodeURIComponent(targetPaket)}`)).toBe(
+      targetPaket
+    );
+    expect(sanitizeRedirectTarget("https://evil.example/phish")).toBe("/dashboard");
+    expect(sanitizeRedirectTarget("//evil.example")).toBe("/dashboard");
+    expect(sanitizeRedirectTarget("/login?redirect=/paket")).toBe("/dashboard");
+
+    const checkoutMeta = describeRedirectDestination(
+      `?redirect=${encodeURIComponent(targetPaket)}`
+    );
+    expect(checkoutMeta?.title).toContain("Bundling 3");
+    expect(checkoutMeta?.description).toContain("QRIS");
+
+    const freeTryoutMeta = describeRedirectDestination(
+      "?redirect=%2Ftryout%2F019488a0-0005-7000-8000-000000000001"
+    );
+    expect(freeTryoutMeta?.title).toContain("Paket Nomor 1");
+    expect(describeRedirectDestination("")).toBeNull();
+  });
+
+  it("PaketPage mode belum login merender pratinjau paket bundling-3 tanpa error dan mempertahankan link login", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/paket?tier=bundling-3"] },
+        createElement(PaketPage, { isAuthenticated: false })
+      )
+    );
+
+    expect(html).toContain("Mode Pratinjau Paket Belajar");
+    expect(html).toContain("Bundling 3 Paket");
+    expect(html).toContain("12x drilling soal");
+    expect(html).toContain(encodeURIComponent("/paket?tier=bundling-3"));
   });
 });

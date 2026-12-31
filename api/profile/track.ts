@@ -224,7 +224,7 @@ export default withApiHandler(
         const host = req.headers?.host;
         const redirectTo =
           typeof host === 'string' && host
-            ? `${typeof proto === 'string' && proto.includes('https') ? 'https' : 'http'}://${host}/app/index.html#/login`
+            ? `${typeof proto === 'string' && proto.includes('https') ? 'https' : 'http'}://${host}/app/#/login`
             : undefined;
         const result = await forgotPasswordService(body, redirectTo);
         res.status(200).json(result);

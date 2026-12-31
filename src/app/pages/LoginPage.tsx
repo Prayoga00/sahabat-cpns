@@ -1173,14 +1173,14 @@ export function LoginPage() {
               <p className="pt-1 text-center text-xs leading-relaxed text-muted-foreground">
                 Dengan mendaftar atau masuk, Anda menyetujui{" "}
                 <a
-                  href={resolvePublicUrl("privacy.html")}
+                  href={resolvePublicUrl("privacy")}
                   className="font-semibold text-primary hover:underline"
                 >
                   Kebijakan Privasi
                 </a>{" "}
                 dan{" "}
                 <a
-                  href={resolvePublicUrl("terms.html")}
+                  href={resolvePublicUrl("terms")}
                   className="font-semibold text-primary hover:underline"
                 >
                   Ketentuan Layanan

@@ -111,4 +111,27 @@ describe("PricingSection", () => {
       "Akses paket aktif secara otomatis setelah pembayaran terkonfirmasi."
     );
   });
+
+  it("seluruh link navigasi pada landing, legal, login, dan konfigurasi Vercel bebas ekstensi .html", () => {
+    const root = process.cwd();
+    const indexHtml = fs.readFileSync(path.join(root, "index.html"), "utf8");
+    const privacyHtml = fs.readFileSync(path.join(root, "privacy.html"), "utf8");
+    const termsHtml = fs.readFileSync(path.join(root, "terms.html"), "utf8");
+    const loginPage = fs.readFileSync(
+      path.join(root, "src/app/pages/LoginPage.tsx"),
+      "utf8"
+    );
+    const vercelConfig = JSON.parse(
+      fs.readFileSync(path.join(root, "vercel.json"), "utf8")
+    ) as { cleanUrls?: boolean };
+
+    expect(vercelConfig.cleanUrls).toBe(true);
+    for (const html of [indexHtml, privacyHtml, termsHtml]) {
+      expect(html).not.toMatch(/href=["'][^"']*\.html(?:[#?"'])/i);
+      expect(html).not.toMatch(/action=["'][^"']*\.html(?:[#?"'])/i);
+      expect(html).not.toMatch(/location\.href\s*=\s*['"][^'"]*\.html/i);
+    }
+    expect(loginPage).not.toContain('privacy.html');
+    expect(loginPage).not.toContain('terms.html');
+  });
 });

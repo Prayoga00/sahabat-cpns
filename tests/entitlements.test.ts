@@ -481,4 +481,49 @@ describe('Sistem Kuota Paket TO, All-Access, Checkout QRIS & Paywall', () => {
       expect(m.cheatsheetMarkdown.length).toBeGreaterThan(10);
     }
   });
+
+  it('Akun prayogatama00@gmail.com memperoleh full All-Access seluruh paket TO, pembahasan, drilling tanpa batas, dan materi TIU', async () => {
+    const repo = new LocalSeedRepository();
+    resetRepositoryForTests(repo);
+    const vip = await repo.registerAuthAccount({
+      fullName: 'prayogatama',
+      email: 'prayogatama00@gmail.com',
+      password: 'PasswordKuat2026!',
+    });
+
+    const entRes = await getEntitlementsService(vip.user.id);
+    expect(entRes.entitlement.hasAllAccess).toBe(true);
+    expect(entRes.entitlement.hasUnlimitedDrilling).toBe(true);
+    expect(entRes.entitlement.unlockedPackageIds).toHaveLength(22);
+
+    // Paket berbayar (Part 2+) dapat langsung dimulai & direview pembahasannya
+    const paidPkg = SEED_PACKAGES.find((p) => p.partNumber === 2)!;
+    const exam = await startExamService({
+      packageId: paidPkg.id,
+      userId: vip.user.id,
+    });
+    expect(exam.questions).toHaveLength(110);
+    const submitted = await submitExamService({ attemptId: exam.attemptId });
+    const analytics = await getAnalyticsService(submitted.attemptId, 'ALL', {
+      actorUserId: vip.user.id,
+    });
+    expect(analytics.reviewLocked).toBe(false);
+    expect(analytics.answers).toHaveLength(110);
+
+    // Semua materi TIU terbuka tanpa gembok
+    const mats = await getMaterialsService({ category: 'TIU' }, { actorUserId: vip.user.id });
+    expect(mats.materials.every((m) => !m.isLocked && m.contentMarkdown.length > 20)).toBe(true);
+
+    // Drilling seluruh kategori TWK/TIU/TKP dapat dijalankan berulang kali
+    const drill = await startDrillingService({
+      userId: vip.user.id,
+      selectedTopicSlugs: ['tiu-numerik-berhitung-deret'],
+      questionCount: 15,
+      timingMode: 'TOTAL',
+      durationMinutes: 10,
+      perQuestionSeconds: 50,
+    });
+    expect(drill.isPreview).toBe(false);
+    expect(drill.questions).toHaveLength(15);
+  });
 });

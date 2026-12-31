@@ -1,7 +1,9 @@
 import {
   BILLING_BY_CODE,
   BILLING_CATALOG,
+  buildFullAccessEntitlement,
   buildQrisPayloadString,
+  isFullAccessEmail,
 } from "@api/_lib/billing-catalog";
 import {
   buildAnalyticsPayload,
@@ -519,7 +521,16 @@ function saveLocalDb(db: LocalDbState) {
   }
 }
 
-function createDefaultLocalEntitlement(userId: string): UserEntitlementRecord {
+function createDefaultLocalEntitlement(
+  userId: string,
+  userEmail?: string | null
+): UserEntitlementRecord {
+  if (isFullAccessEmail(userEmail)) {
+    return buildFullAccessEntitlement(
+      userId,
+      SEED_PACKAGES.map((p) => p.id)
+    );
+  }
   const isSeedUser = userId === SEED_USERS[0]!.id;
   return {
     userId,
@@ -533,8 +544,19 @@ function createDefaultLocalEntitlement(userId: string): UserEntitlementRecord {
 }
 
 function getLocalEntitlementFromDb(db: LocalDbState): UserEntitlementRecord {
+  if (isFullAccessEmail(db.user.email)) {
+    const full = buildFullAccessEntitlement(
+      db.user.id,
+      SEED_PACKAGES.map((p) => p.id)
+    );
+    db.entitlement = full;
+    return {
+      ...full,
+      unlockedPackageIds: full.unlockedPackageIds.slice(),
+    };
+  }
   if (!db.entitlement || db.entitlement.userId !== db.user.id) {
-    db.entitlement = createDefaultLocalEntitlement(db.user.id);
+    db.entitlement = createDefaultLocalEntitlement(db.user.id, db.user.email);
   }
   return {
     ...db.entitlement,

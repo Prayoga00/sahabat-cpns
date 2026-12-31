@@ -1,6 +1,10 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { AuthMfaFactorInfo, FormationsQueryParams } from '../../src/types/api.js';
+import {
+  buildFullAccessEntitlement,
+  isFullAccessEmail,
+} from './billing-catalog.js';
 import type { DrillingSessionRefRecord } from './drilling-selector.js';
 import {
   buildTotpUri,
@@ -1110,6 +1114,18 @@ export class LocalSeedRepository implements AppRepository {
   }
 
   private ensureLocalEntitlement(userId: string): UserEntitlementRecord {
+    const user = this.users.get(userId);
+    if (isFullAccessEmail(user?.email)) {
+      const full = buildFullAccessEntitlement(
+        userId,
+        Array.from(this.packagesById.keys())
+      );
+      this.entitlementsByUser.set(userId, full);
+      return {
+        ...full,
+        unlockedPackageIds: full.unlockedPackageIds.slice(),
+      };
+    }
     const existing = this.entitlementsByUser.get(userId);
     if (existing) {
       return {
@@ -2409,6 +2425,28 @@ export class PrismaAppRepository implements AppRepository {
       create: { userId },
       update: {},
     });
+    if (!row.hasAllAccess || !row.hasUnlimitedDrilling) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+      if (isFullAccessEmail(user?.email)) {
+        const pkgs = await this.prisma.examPackage.findMany({
+          select: { id: true },
+        });
+        const updated = await this.prisma.userEntitlement.update({
+          where: { userId },
+          data: {
+            hasAllAccess: true,
+            hasUnlimitedDrilling: true,
+            tryoutQuota: Math.max(row.tryoutQuota, 999),
+            drillingQuota: Math.max(row.drillingQuota, 999),
+            unlockedPackageIds: pkgs.map((p) => p.id),
+          },
+        });
+        return this.mapPrismaEntitlement(updated);
+      }
+    }
     return this.mapPrismaEntitlement(row);
   }
 

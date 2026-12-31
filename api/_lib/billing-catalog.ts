@@ -1,4 +1,35 @@
-import type { PackageBillingCode } from '../../src/types/domain.js';
+import type {
+  PackageBillingCode,
+  UserEntitlementRecord,
+} from '../../src/types/domain.js';
+
+const FULL_ACCESS_EMAILS = new Set(['prayogatama00@gmail.com']);
+
+/**
+ * Mengecek apakah email akun terdaftar memiliki privilege akses penuh seluruh soal dan fitur.
+ */
+export function isFullAccessEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return FULL_ACCESS_EMAILS.has(email.trim().toLowerCase());
+}
+
+/**
+ * Membentuk objek entitlement All-Access penuh untuk akun berakses tak terbatas.
+ */
+export function buildFullAccessEntitlement(
+  userId: string,
+  unlockedPackageIds: string[] = []
+): UserEntitlementRecord {
+  return {
+    userId,
+    hasAllAccess: true,
+    tryoutQuota: 999,
+    drillingQuota: 999,
+    hasUnlimitedDrilling: true,
+    unlockedPackageIds: unlockedPackageIds.slice(),
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 export interface BillingPackageSpec {
   code: PackageBillingCode;

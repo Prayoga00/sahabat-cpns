@@ -28,8 +28,8 @@ Nasionalisme adalah **kesadaran yang menumbuhkan rasa memiliki** terhadap bangsa
 
 | Tokoh | Inti Pemikiran | Kata Kunci |
 |---|---|---|
-| **Ernest Renan** | Bangsa lahir dari **kemauan untuk hidup bersama** dengan kenangan masa lalu dan tekad masa depan bersama | Kemauan bersama (_le desir d'etre ensemble_) |
-| **Benedict Anderson** | Bangsa adalah **komunitas yang dibayangkan** (_imagined community_): tidak saling kenal semua, tetapi merasa senasib | Saudara sebangsa |
+| **Ernest Renan** | Bangsa lahir dari **kemauan untuk hidup bersama** dengan kenangan masa lalu dan tekad masa depan bersama | Kemauan bersama (_kehendak hidup bersama_) |
+| **Benedict Anderson** | Bangsa adalah **komunitas yang dibayangkan**: tidak saling kenal semua, tetapi merasa senasib | Saudara sebangsa |
 | **Hans Kohn** | Kesadaran memberi **kesetiaan tertinggi** kepada negara dan bangsa | Kesetiaan tertinggi |
 | **Soekarno** | Perasaan satu sebagai satu bangsa dengan tanah air, bahasa, dan tujuan kemerdekaan yang sama | Bergerak bersama |
 | **Ki Hajar Dewantara** | Cinta tanah air yang diwujudkan melalui **pendidikan, kebudayaan, dan pengabdian** (Taman Siswa 1922) | Pendidikan & budaya |
@@ -48,11 +48,11 @@ Nasionalisme adalah **kesadaran yang menumbuhkan rasa memiliki** terhadap bangsa
 | **20 Mei 1908 · Boedi Oetomo** | Gagasan dr. Wahidin Soedirohoesodo, didirikan dr. Soetomo & pelajar STOVIA (**Hari Kebangkitan Nasional**) |
 | **28 Okt 1928 · Sumpah Pemuda** | Ikrar satu tanah air, satu bangsa, dan menjunjung bahasa persatuan Indonesia |
 | **17 Agu 1945 · Proklamasi** | Puncak kemerdekaan dan berdirinya kedaulatan RI |
-| **5 Prinsip Nasionalisme** | _Unity_ (kesatuan wilayah), _Liberty_ (bebas beragama/berpendapat), _Equality_ (setara di hukum), _Personality & Identity_, dan _Achievement_ |
+| **5 Prinsip Nasionalisme** | **Kesatuan** (keutuhan wilayah), **Kebebasan** (bebas beragama/berpendapat), **Kesetaraan** (setara di hukum), **Kepribadian & Jati Diri**, serta **Capaian Prestasi** |
 
 ## Enam Bentuk Nasionalisme
 
-- **Kewarganegaraan (Sipil):** Berbasis partisipasi aktif warga negara tanpa memandang keturunan (terkait *Du Contrat Social* Rousseau).
+- **Kewarganegaraan (Sipil):** Berbasis partisipasi aktif warga negara tanpa memandang keturunan (terkait gagasan *Kontrak Sosial* Rousseau).
 - **Etnis (Etnonasionalisme):** Berbasis asal-usul dan garis keturunan leluhur.
 - **Romantik (Organik/Identitas):** Negara tumbuh dari jiwa bangsa; berisiko memicu klaim ras unggul jika berlebihan.
 - **Budaya:** Diikat persamaan adat dan kebudayaan, bukan ras.
@@ -69,7 +69,7 @@ Nasionalisme adalah **kesadaran yang menumbuhkan rasa memiliki** terhadap bangsa
     cheatsheetMarkdown: `### Cheatsheet Cepat Soal Nasionalisme
 
 - **4 Pertanyaan Kunci Soal Kasus:** (1) Sejalan cita-cita nasional? (2) Identitas nasional terjaga? (3) Menghargai keberagaman & persatuan? (4) Tindakan nyata yang sah sesuai hukum?
-- **Jebakan Tokoh:** **Renan** = kemauan hidup bersama; **Otto Bauer** = persamaan nasib; **Benedict Anderson** = *imagined community*; **Hans Kohn** = kesetiaan tertinggi kepada negara.
+- **Jebakan Tokoh:** **Renan** = kemauan hidup bersama; **Otto Bauer** = persamaan nasib; **Benedict Anderson** = *komunitas terbayang*; **Hans Kohn** = kesetiaan tertinggi kepada negara.
 - **Politik Luar Negeri Bebas Aktif:** Non-blok, aktif mendukung perdamaian dan HAM (contoh: KAA 1955), namun tetap kritis menghadapi tantangan globalisasi (hoaks, polarisasi, pudarnya identitas).
 - **Bedakan cepat:** Ide/kesadaran bangga = **Nasionalisme**; menjaga budaya/lingkungan/produk lokal = **Cinta Tanah Air**; rela berkorban saat negara terancam = **Patriotisme**.`,
   },
@@ -112,7 +112,7 @@ Materi integritas menilai kemampuan **memahami dan menerapkan keselarasan pikira
 | **Profesionalitas** | Mengutamakan keahlian berlandaskan kode etik dan peraturan |
 | **Akuntabilitas** | Setiap hasil kegiatan harus dapat dipertanggungjawabkan kepada rakyat |
 
-## Core Values ASN: BerAKHLAK & Netralitas
+## Nilai Dasar ASN: BerAKHLAK & Netralitas
 
 - **Berorientasi Pelayanan:** Ramah, cekatan, solutif, memperbaiki mutu layanan.
 - **Akuntabel:** Jujur, cermat, bertanggung jawab, **menolak gratifikasi dan KKN**.
@@ -124,13 +124,13 @@ Materi integritas menilai kemampuan **memahami dan menerapkan keselarasan pikira
 
 - **Korupsi (UU No. 31 Tahun 1999):** Perbuatan menguntungkan diri sendiri/orang lain dengan **menyalahgunakan wewenang** yang merugikan keuangan negara — mencakup 7 kelompok: *kerugian keuangan negara, suap, penggelapan dalam jabatan, pemerasan, perbuatan curang, benturan kepentingan, dan gratifikasi*.
 - **Kolusi (UU No. 28 Tahun 1999):** Persekongkolan/kerja sama rahasia melawan hukum demi keuntungan pribadi yang merugikan negara.
-- **Nepotisme:** Mengutamakan keluarga, teman kampus (*college tribalism*), teman organisasi/partai (*organizational tribalism*), atau satu instansi (*institutional tribalism*) di atas kepentingan publik.`,
+- **Nepotisme:** Mengutamakan keluarga, teman kampus (fanatisme sempit almamater), teman organisasi/partai (fanatisme sempit organisasi), atau satu instansi (fanatisme sempit instansi) di atas kepentingan publik.`,
     cheatsheetMarkdown: `### Cheatsheet Cepat Soal Integritas
 
 - **4 Langkah Analisis Kasus Integritas:**
   1. Apakah pikiran, ucapan, dan tindakan tokohnya selaras?
   2. Nilai inti/etos/sikap KPK atau nilai **BerAKHLAK** mana yang sedang diuji?
-  3. Adakah konflik kepentingan, gratifikasi, atau *tribalism* keluarga/kroni yang wajib ditolak?
+  3. Adakah konflik kepentingan, gratifikasi, atau fanatisme kelompok/kroni yang wajib ditolak?
   4. Pilih opsi yang **tetap sesuai aturan** dan **mendahulukan kepentingan umum**.
 - **Jebakan Soal BerAKHLAK:** Memberi atau menerima "uang terima kasih" setelah layanan selesai = pelanggaran nilai **Akuntabel** & **gratifikasi**, harus ditolak sopan; menyebar dokumen kantor ke grup keluarga = melanggar nilai **Loyal**.`,
   },
@@ -178,7 +178,7 @@ Pada **Agresi Militer Belanda II** (19 Desember 1948), ibu kota Yogyakarta didud
 - **Pasal 27 ayat (3) vs Pasal 30 ayat (1):** Kata kunci Pasal 27(3) = **pembelaan negara**; Pasal 30(1) = **pertahanan dan keamanan (Sishankamrata)**.
 - **Astagatra:** **Tri** = Geografi + SDA + Demografi; **Panca** = **Ipoleksosbudhankam**.
 - **Pembeda konsep:** **Wawasan Nusantara** = *cara pandang* persatuan wilayah; **Ketahanan Nasional** = *kondisi kuat/daya tahan* bangsa.
-- **Pelengkap (bukan 5 nilai dasar):** *Semangat mewujudkan negara berdaulat, adil, dan makmur* (*clean & good governance*, kedaulatan rakyat, nilai juang 1945) adalah konteks pelengkap, jangan tertukar saat soal menanyakan 5 nilai dasar UU No. 23/2019.`,
+- **Pelengkap (bukan 5 nilai dasar):** *Semangat mewujudkan negara berdaulat, adil, dan makmur* (*tata kelola pemerintahan yang bersih dan baik*, kedaulatan rakyat, nilai juang 1945) adalah konteks pelengkap, jangan tertukar saat soal menanyakan 5 nilai dasar UU No. 23/2019.`,
   },
 
   "twk-empat-konsensus": {
@@ -214,7 +214,7 @@ Empat konsensus merupakan kesepakatan luhur bangsa Indonesia: **Pancasila** (das
 
 ## 3. Bhinneka Tunggal Ika & Integrasi Nasional
 
-Semboyan dari **Kitab Sutasoma** karya Mpu Tantular berprinsip **common denominator** (mencari titik persamaan), **inklusif**, **universal**, dan **konvergen**.
+Semboyan dari **Kitab Sutasoma** karya Mpu Tantular berprinsip **titik temu bersama** (mencari persamaan), **inklusif**, **universal**, dan **konvergen**.
 
 | Tantangan Keberagaman | Makna |
 |---|---|
@@ -228,7 +228,7 @@ Semboyan dari **Kitab Sutasoma** karya Mpu Tantular berprinsip **common denomina
 
 - **Karakteristik NKRI:** **Unitarisme** (wewenang daerah berasal dari pusat via otonomi), **Negara Hukum (*Rechtsstaat*)**, dan **Wawasan Nusantara**.
 - **Deklarasi Djuanda (1957) → UNCLOS 1982:** Laut antarpulau adalah wilayah kedaulatan Indonesia (**negara kepulauan**), bukan perairan bebas internasional — landasan TNI AL & Bakamla menjaga kedaulatan laut.
-- **AGHT:** **Ancaman** (terorisme, separatisme), **Gangguan** (kejahatan siber, perang asimetris), **Hambatan** (korupsi, SDM lemah), **Tantangan** (globalisasi, AI).
+- **AGHT:** **Ancaman** (terorisme, separatisme), **Gangguan** (kejahatan siber, perang asimetris), **Hambatan** (korupsi, SDM lemah), **Tantangan** (globalisasi, kecerdasan buatan).
 - **Kewarganegaraan:** *Ius sanguinis* (keturunan), *Ius soli* (tempat lahir), *Apatride* (tanpa kewarganegaraan), *Bipatride* (ganda), *Stelsel aktif* (mengajukan diri), *Stelsel pasif* (otomatis), dan hak *Repudiasi* (menolak).`,
     cheatsheetMarkdown: `### Cheatsheet Cepat Empat Konsensus
 
@@ -268,7 +268,7 @@ Menilai dua aspek utama: **kebahasaan** (aturan baku EYD V & KBBI) dan **berbaha
 
 - **Pola Kata Baku:** \`aktif\` (*bukan aktip*), \`napas\` (*nafas*), \`risiko\` (*resiko*), \`praktik\` (*praktek*), \`ekstrem\` (*ekstrim*), \`kualitas\` (*kwalitas*), \`kuitansi\` (*kwitansi*), \`imbau\` (*himbau*), \`analisis\` (*analisa*), \`hipotesis\` (*hipotesa*), \`amendemen\` (*amandemen*), \`antre\` (*antri*), \`apotek\` (*apotik*), \`autentik\` (*otentik*), \`cedera\` (*cidera*), \`efektif\` (*efektip*), \`hakikat\` (*hakekat*), \`hierarki\` (*hirarki*), \`izin\` (*ijin*), \`jadwal\` (*jadual*), \`karier\` (*karir*), \`kedaluwarsa\` (*kadaluarsa*), \`konkret\` (*konkrit*), \`lembap\` (*lembab*), \`memengaruhi\` (*mempengaruhi*), \`mengonsumsi\` (*mengkonsumsi*), \`nasihat\` (*nasehat*), \`objek\` (*obyek*), \`provinsi\` (*propinsi*), \`respons\` (*respon*), \`saksama\` (*seksama*), \`sekadar\` (*sekedar*), \`standar\` (*standart*), \`survei\` (*survey*), \`tolok ukur\` (*tolak ukur*), \`utang\` (*hutang*), \`wali kota\` (*walikota*).
 - **Huruf Kapital:** Dipakai pada jabatan/gelar yang diikuti **nama orang/daerah/instansi** (*Gubernur Aceh*, *Menteri Pertanian*), sapaan langsung (*Pak Menteri*, *Ibu*), nama geografi spesifik (*Sungai Batang Anai*), serta kata **Anda**. **Tidak** kapital untuk jabatan berdiri sendiri (*ia ingin menjadi gubernur*), arah mata angin tanpa nama wilayah (*barat Sumatra*), nama jenis (*jeruk bali, 220 volt*), dan kata tugas judul (*dan, di, ke, dari, tentang*).
-- **Imbuhan & Gabungan Kata:** Bentuk terikat serangkai (\`pascabencana, antarprovinsi, nonaktif\`), memakai tanda hubung sebelum kapital/asing (\`non-ASEAN, pasca-lockdown\`); gabungan dengan **awalan + akhiran sekaligus** ditulis serangkai (**ditindaklanjuti, pertanggungjawaban**), sedangkan satu imbuhan saja dipisah (**tindak lanjuti, bertanggung jawab**).
+- **Imbuhan & Gabungan Kata:** Bentuk terikat serangkai (\`pascabencana, antarprovinsi, nonaktif\`), memakai tanda hubung sebelum kapital/asing (\`non-ASEAN, pasca-karantina\`); gabungan dengan **awalan + akhiran sekaligus** ditulis serangkai (**ditindaklanjuti, pertanggungjawaban**), sedangkan satu imbuhan saja dipisah (**tindak lanjuti, bertanggung jawab**).
 - **Kata Depan vs Awalan:** **di** tempat dipisah (\`di gudang, di atas\`), awalan pasif **di-** dirangkai (\`disalurkan\`). Partikel \`pun\` dipisah (*apa pun, satu kali pun*) kecuali 12 konjungsi padu (*adapun, meskipun, walaupun, sekalipun* bermakna meskipun).
 - **Singkatan, Angka & Tanda Baca:** Lembaga tanpa titik (\`DPR, KPU, BUMN\`), singkatan umum >2 huruf satu titik (\`dkk., dst.\`), 2 huruf titik per huruf (\`a.n., s.d.\`), akronim bukan nama diri huruf kecil (\`pemilu, puskesmas\`); angka awal kalimat diubah/didahului *sebanyak*; koma dipakai sebelum pertentangan (*tetapi, melainkan, sedangkan*), setelah anak kalimat di awal, serta mengapit aposisi.
 
@@ -285,53 +285,53 @@ Menilai dua aspek utama: **kebahasaan** (aturan baku EYD V & KBBI) dan **berbaha
   },
 
   "twk-checks-and-balances": {
-    title: "Checks and Balances antar-Lembaga Negara (TWK 2026)",
+    title: "Saling Mengawasi dan Mengimbangi Antarlembaga Negara (TWK 2026)",
     summary:
-      "Trias Politika Locke vs Montesquieu, praja kekuasaan, perubahan pra/pasca-amandemen UUD 1945, hak DPR, judicial review MA/MK, Pasal 7A–7B, dan kontrol publik.",
+      "Trias Politika Locke vs Montesquieu, praja kekuasaan, perubahan pra/pasca-amandemen UUD 1945, hak DPR, uji materi MA/MK, Pasal 7A–7B, dan kontrol publik.",
     estimatedReadMinutes: 10,
-    contentMarkdown: `## Konsep Checks and Balances (Saling Mengawasi & Mengimbangi)
+    contentMarkdown: `## Konsep Saling Mengawasi dan Mengimbangi Antarlembaga
 
-*Checks and balances* adalah mekanisme konstitusional antar-lembaga negara untuk mencegah pemusatan kekuasaan (*"Power tends to corrupt, absolute power corrupts absolutely"* — Lord Acton) dan mencegah *abuse of power* maupun *détournement de pouvoir* (wewenang sah dipakai untuk tujuan menyimpang). Ia bukan tujuan negara, melainkan **instrumen demokrasi konstitusional**.
+Prinsip **saling mengawasi dan mengimbangi** adalah mekanisme konstitusional antarlembaga negara untuk mencegah pemusatan kekuasaan (*"Kekuasaan cenderung korup, kekuasaan mutlak pasti korup secara mutlak"* — Lord Acton) dan mencegah penyalahgunaan wewenang maupun pemakaian kewenangan sah untuk tujuan menyimpang. Prinsip ini bukan tujuan negara, melainkan **instrumen demokrasi konstitusional**.
 
 ## Trias Politika & Model Pembagian Kekuasaan
 
-- **John Locke (*Two Treatises of Government*):** Legislatif, Eksekutif (termasuk yudikatif), Federatif (hubungan luar negeri).
-- **Montesquieu (*L'Esprit des Lois*):** Legislatif (*rule making*), Eksekutif (*rule application*), **Yudikatif berdiri sendiri** (*rule adjudication*).
-- **Praja Kekuasaan:** *Eka* (1 badan/otokrasi) · *Dwi* (2 badan, Frank J. Goodnow: politik & administrasi) · *Tri* (3 badan) · *Catur* (4 badan, Van Vollenhoven: *regeling, bestuur, politie, rechtspraak*) · *Panca* (5 badan, Le Maire menambah *bestuurzorg*).
-- **Vertikal vs Horizontal:** *Distribution/division of power* bersifat **vertikal** dari lembaga tertinggi ke bawah (pra-amandemen), sedangkan *separation of power* bersifat **horizontal** sejajar dan saling mengimbangi (pasca-amandemen).
+- **John Locke (*Dua Risalah Pemerintahan*):** Legislatif, Eksekutif (termasuk yudikatif), Federatif (hubungan luar negeri).
+- **Montesquieu (*Jiwa Hukum*):** Legislatif (pembuat aturan), Eksekutif (pelaksana aturan), **Yudikatif berdiri sendiri** (pengadil perkara).
+- **Praja Kekuasaan:** *Eka* (1 badan/otokrasi) · *Dwi* (2 badan, Frank J. Goodnow: politik & administrasi) · *Tri* (3 badan) · *Catur* (4 badan, Van Vollenhoven: perundang-undangan, pemerintahan, kepolisian, peradilan) · *Panca* (5 badan, Le Maire menambah kesejahteraan umum).
+- **Vertikal vs Horizontal:** Pembagian kekuasaan (*distribution of power*) bersifat **vertikal** dari lembaga tertinggi ke bawah (pra-amandemen), sedangkan pemisahan kekuasaan (*separation of power*) bersifat **horizontal** sejajar dan saling mengimbangi (pasca-amandemen).
 
 ## Transformasi Pra vs Pasca-Amandemen UUD 1945
 
 | Aspek | Sebelum Amandemen | Sesudah Amandemen |
 |---|---|---|
 | **Supremasi** | Supremasi MPR (lembaga tertinggi) | **Supremasi Konstitusi**; semua lembaga negara sederajat |
-| **Presiden** | Dipilih MPR & mandataris MPR (*executive heavy*) | **Dipilih langsung rakyat** (Pasal 6A), maksimal 2 periode |
+| **Presiden** | Dipilih MPR & mandataris MPR (dominasi eksekutif) | **Dipilih langsung rakyat** (Pasal 6A), maksimal 2 periode |
 | **Pembentukan UU** | Dipegang Presiden | **Dipegang DPR** (Pasal 20 ayat 1), dibahas & disetujui bersama Presiden |
 | **Struktur Lembaga** | MPR tertinggi; ada DPA | Lahir **DPD, MK, KY**; DPA dihapus |
 
 ## Peta Lembaga Utama & Mekanisme Saling Mengawasi
 
 - **Lembaga Utama (Primer):** Presiden, DPR, DPD, MPR, MA, MK, BPK.
-- **Lembaga Penunjang (*Auxiliary*):** KY (penegak etika kehakiman, bukan pengadil perkara), TNI, Polri, kementerian, Wantimpres; plus pers sebagai **pilar keempat demokrasi (*the fourth estate*)**.
+- **Lembaga Penunjang:** KY (penegak etika kehakiman, bukan pengadil perkara), TNI, Polri, kementerian, Wantimpres; plus pers sebagai **pilar keempat demokrasi**.
 
-| Mekanisme | Interaksi Saling Mengimbangi Antar-Lembaga |
+| Mekanisme | Interaksi Saling Mengimbangi Antarlembaga |
 |---|---|
 | **Pembentukan UU & Perppu** | RUU dibahas bersama DPR & Presiden; jika disetujui bersama dan **> 30 hari** tak disahkan Presiden tetap sah menjadi UU (Pasal 20 ayat 5). Perppu wajib disetujui DPR atau harus dicabut (Pasal 22). Presiden tidak dapat membubarkan DPR (**Pasal 7C**) |
 | **Hak DPR vs Anggota DPR** | **Hak Lembaga (Pasal 20A):** Interpelasi (bertanya), Angket (menyelidiki), Menyatakan Pendapat. **Hak Anggota:** mengajukan usul RUU, bertanya, imunitas, protokoler, dll. |
 | **Pengampunan (Pasal 14)** | **Grasi & Rehabilitasi** dengan pertimbangan **MA**; **Amnesti & Abolisi** dengan pertimbangan **DPR** |
-| **Judicial Review** | **MA** (Pasal 24A) menguji aturan di bawah UU vs UU; **MK** (Pasal 24C) menguji UU vs UUD |
+| **Uji Materi Peraturan** | **MA** (Pasal 24A) menguji aturan di bawah UU vs UU; **MK** (Pasal 24C) menguji UU vs UUD |
 | **Pengisian Jabatan** | Hakim Agung diusul **KY** → disetujui **DPR** → ditetapkan **Presiden**; 9 Hakim MK = 3 MA + 3 DPR + 3 Presiden; BPK dipilih DPR dengan pertimbangan DPD |
-| **Pemberhentian Presiden (Pasal 7A–7B)** | Kombinasi **Impeachment + Forum Previlegiatum**: Usulan **DPR** (kuorum 2/3, setuju 2/3) → pembuktian hukum di **MK** (maks 90 hari) → usul DPR ke **MPR** → sidang MPR (kuorum 3/4, setuju 2/3) dalam 30 hari |
+| **Pemberhentian Presiden (Pasal 7A–7B)** | Kombinasi **Pemakzulan + Pengadilan Khusus**: Usulan **DPR** (kuorum 2/3, setuju 2/3) → pembuktian hukum di **MK** (maks 90 hari) → usul DPR ke **MPR** → sidang MPR (kuorum 3/4, setuju 2/3) dalam 30 hari |
 
-## Kontrol Publik & Checks and Balances ala Pancasila
+## Kontrol Publik & Saling Mengawasi ala Pancasila
 
-Rakyat mengawasi kekuasaan melalui **Pemilu (Luber Jurdil)**, media massa, partai politik (komunikasi, sosialisasi, rekrutmen, pengatur konflik), dan penyampaian aspirasi secara sah — dijiwai norma fundamental **Pancasila (*Staatsfundamentalnorm*)**, musyawarah mufakat, serta gotong royong.`,
-    cheatsheetMarkdown: `### Cheatsheet Cepat Soal Checks & Balances
+Rakyat mengawasi kekuasaan melalui **Pemilu (Luber Jurdil)**, media massa, partai politik (komunikasi, sosialisasi, rekrutmen, pengatur konflik), dan penyampaian aspirasi secara sah — dijiwai norma fundamental **Pancasila**, musyawarah mufakat, serta gotong royong.`,
+    cheatsheetMarkdown: `### Cheatsheet Cepat Soal Saling Mengawasi & Mengimbangi
 
 - **Jebakan Paling Sering (Benar vs Salah):**
   - *MPR masih lembaga tertinggi?* **SALAH** (kini sederajat).
   - *KY pelaku kekuasaan kehakiman?* **SALAH** (pelaku = **MA & MK**; KY = pengawas etika & pengusul hakim agung).
-  - *DPD ikut memutuskan semua UU?* **SALAH** (*soft bicameral*: hanya membahas & mengawasi UU otonomi daerah, tidak memutuskan).
+  - *DPD ikut memutuskan semua UU?* **SALAH** (dua kamar terbatas: hanya membahas & mengawasi UU otonomi daerah, tidak memutuskan).
   - *Grasi ke DPR?* **SALAH** (**Grasi & Rehabilitasi → MA**; **Amnesti & Abolisi → DPR**).
 - **Alur Pemberhentian Presiden (Pasal 7B):** **DPR (2/3) → MK (maks 90 hari) → DPR → MPR (hadir 3/4, setuju 2/3 dalam 30 hari)** — gabungan keputusan politik + hukum.`,
   },
@@ -371,9 +371,9 @@ Berlandaskan **Pancasila** (Sila 2–3), **Pembukaan UUD 1945 Alinea 1 & 4**, da
 | **ASEAN (8 Agu 1967)** | Deklarasi Bangkok (5 pendiri: ID, MY, TH, SG, PH), Piagam ASEAN 2007; kini **11 anggota** (Timor-Leste bergabung 2025). Berpilar **Politik-Keamanan, MEA, Sosial-Budaya** dengan prinsip **musyawarah** |
 | **MEA (Masyarakat Ekonomi ASEAN)** | Pasar & basis produksi tunggal sejak **31 Des 2015** (mengurangi hambatan tarif & non-tarif, perkuat daya saing UMKM) |
 | **Pasukan Garuda (KONGA)** | Pasukan penjaga perdamaian PBB dari TNI sejak **1957**; netral menjaga mandat PBB dan warga sipil |
-| **UNHCR (Pengungsi PBB)** | Didirikan 1950; melindungi pengungsi & pencari suaka (*non-refoulement*). RI bukan pihak Konvensi 1951, namun memberi penampungan kemanusiaan sementara (**Perpres No. 125/2016**) |
+| **UNHCR (Pengungsi PBB)** | Didirikan 1950; melindungi pengungsi & pencari suaka (larangan pengembalian paksa pengungsi ke wilayah berbahaya). RI bukan pihak Konvensi 1951, namun memberi penampungan kemanusiaan sementara (**Perpres No. 125/2016**) |
 | **OPEC** | Penyekspor minyak bumi (Baghdad 1960). RI gabung **1962**, nonaktif 2008/2009, aktif Jan 2016, lalu **membekukan keanggotaan Nov 2016** akibat kuota pemangkasan produksi ~5% |
-| **APEC** | Forum kerja sama ekonomi Asia-Pasifik beranggotakan **21 ekonomi** berprinsip *consensus, voluntary and non-binding* |`,
+| **APEC** | Forum kerja sama ekonomi Asia-Pasifik beranggotakan **21 ekonomi** berprinsip **konsensus, sukarela, dan tidak mengikat** |`,
     cheatsheetMarkdown: `### Cheatsheet Cepat Tata Negara & Hubungan Internasional
 
 - **Trias Pelaksana Tugas Saat Presiden & Wapres Kosong:** **Mendagri + Menlu + Menhan**.
@@ -406,7 +406,7 @@ Berlandaskan **Pancasila** (Sila 2–3), **Pembukaan UUD 1945 Alinea 1 & 4**, da
 | **Bab VIIB · Pasal 22E** | Pemilu 5 tahun sekali berasaskan **Luber & Jurdil** diselenggarakan KPU yang nasional, tetap, dan mandiri | III |
 | **Bab VIII–VIIIA · Pasal 23–23G** | APBN untuk sebesar-besarnya kemakmuran rakyat; pajak & macam mata uang diatur UU; **BPK** bebas dan mandiri memeriksa keuangan negara | III & IV |
 | **Bab IX · Pasal 24–25** | Kekuasaan kehakiman merdeka dilakukan oleh **MA** dan **MK**, serta komisi pengawas etika **KY** (Pasal 24B) | III |
-| **Bab X–XA · Pasal 26–28J** | Kewarganegaraan (Pasal 26), kesamaan di hukum & bela negara (Pasal 27), **Rumpun HAM (Pasal 28A–28J)**: hak hidup s.d. batas penghormatan hak orang lain & *non-derogable rights* (Pasal 28I) | II |
+| **Bab X–XA · Pasal 26–28J** | Kewarganegaraan (Pasal 26), kesamaan di hukum & bela negara (Pasal 27), **Rumpun HAM (Pasal 28A–28J)**: hak hidup s.d. batas penghormatan hak orang lain & hak asasi yang tak dapat dikurangi (Pasal 28I) | II |
 | **Bab XI–XII · Pasal 29–30** | Kebebasan beragama (Pasal 29) & pertahanan keamanan rakyat semesta **Sishankamrata** (Pasal 30: TNI pertahanan, Polri keamanan/hukum) | II |
 | **Bab XIII–XIV · Pasal 31–34** | Wajib belajar & anggaran pendidikan min **20% APBN/APBD** (Pasal 31), pemajuan kebudayaan & bahasa daerah (Pasal 32), perekonomian kekeluargaan & BUMN/SDA (Pasal 33), fakir miskin & jaminan sosial (Pasal 34) | IV |
 | **Bab XV · Pasal 35–36C** | Bendera **Sang Merah Putih** (35), Bahasa Indonesia (36), Lambang **Garuda Pancasila — Bhinneka Tunggal Ika** (36A), Lagu **Indonesia Raya** (36B) | II |
@@ -424,6 +424,6 @@ Berlandaskan **Pancasila** (Sila 2–3), **Pembukaan UUD 1945 Alinea 1 & 4**, da
   - Anggaran pendidikan min **20%** = **Pasal 31 ayat (4)**
   - Negara hukum = **Pasal 1 ayat (3)** · Bela negara = **Pasal 27 ayat (3)** · Sishankamrata = **Pasal 30**
   - Perekonomian & penguasaan SDA = **Pasal 33** · Jaminan sosial & faskes = **Pasal 34** · Bahasa Negara = **Pasal 36**
-  - *Non-derogable rights* (hak yang tidak dapat dikurangi dalam keadaan apa pun) = **Pasal 28I ayat (1)**.`,
+  - Hak asasi mutlak yang tidak dapat dikurangi dalam keadaan apa pun = **Pasal 28I ayat (1)**.`,
   },
 };

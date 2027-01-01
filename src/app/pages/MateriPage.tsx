@@ -232,7 +232,7 @@ export function MateriPage() {
             <strong className="font-medium text-foreground">6 modul TKP</strong>{" "}
             (Pelayanan Publik hingga Anti Radikalisme), serta sub-topik berlabel{" "}
             <strong className="font-medium text-foreground">Prioritas 2026</strong>{" "}
-            seperti Checks &amp; Balances, Penalaran Induktif, Deret &amp; Matriks, Kecukupan Data, dan Adaptasi TIK.
+            seperti Saling Mengawasi &amp; Mengimbangi, Penalaran Induktif, Deret &amp; Matriks, Kecukupan Data, dan Adaptasi TIK.
           </p>
         </div>
 

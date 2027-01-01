@@ -6,7 +6,7 @@ import type { QuestionRecord } from '../types/domain.js';
  * - Nasionalisme (2 paket = 40 soal)
  * - Integritas (3 paket = 60 soal)
  * - Bela Negara & Ketahanan Nasional (5 paket = 100 soal)
- * - 4 Konsensus Kebangsaan: Pancasila, UUD 1945, NKRI & BTI, HI, Checks & Balances (6 paket = 120 soal)
+ * - 4 Konsensus Kebangsaan: Pancasila, UUD 1945, NKRI & BTI, HI, Saling Mengawasi & Mengimbangi (6 paket = 120 soal)
  * - Bahasa Indonesia EYD V & KBBI (3 paket = 60 soal)
  */
 export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
@@ -670,7 +670,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Pada masa Orde Lama, Presiden Soekarno kerap menyerukan bahwa Indonesia sanggup berdiri di atas kaki sendiri dan tidak perlu tunduk pada kekuatan asing. Ia membangun karakter nasionalisme yang anti-imperialisme, anti-kolonialisme, dan pro-perdamaian. Tujuan utama nasionalisme yang digelorakan Soekarno adalah …",
     "imageUrl": null,
-    "explanationMarkdown": "**Tujuan nasionalisme Soekarno**\n\n**Konsep Kunci:** Pada masa Orde Lama, Soekarno membangun karakter nasionalisme yang anti-imperialisme, anti-kolonialisme, dan pro-perdamaian. Tujuan nasionalismenya adalah membangkitkan rasa percaya diri sebagai bangsa yang besar dan sanggup menyelesaikan masalahnya sendiri, yang tercermin dari seruan berdiri di atas kaki sendiri.\n\n**Unsur Terkait:** Nasionalisme masa Orde Lama (nation and character building).\n\n**Pembahasan:** Perhatikan kata tujuan utama. Pada B, NASAKOM adalah alat untuk menyatukan, sedangkan tujuan yang hendak dicapai adalah rasa percaya diri bangsa.\n\n**Jebakan TWK:** Bedakan corak tiap masa. Orde Lama: percaya diri, anti-imperialisme, NASAKOM. Orde Baru: sentralisme birokratik, nasionalisme militeristik, kepatuhan kepada negara. Reformasi: tantangan teknologi dan globalisasi.",
+    "explanationMarkdown": "**Tujuan nasionalisme Soekarno**\n\n**Konsep Kunci:** Pada masa Orde Lama, Soekarno membangun karakter nasionalisme yang anti-imperialisme, anti-kolonialisme, dan pro-perdamaian. Tujuan nasionalismenya adalah membangkitkan rasa percaya diri sebagai bangsa yang besar dan sanggup menyelesaikan masalahnya sendiri, yang tercermin dari seruan berdiri di atas kaki sendiri.\n\n**Unsur Terkait:** Nasionalisme masa Orde Lama (pembangunan karakter dan jati diri bangsa).\n\n**Pembahasan:** Perhatikan kata tujuan utama. Pada B, NASAKOM adalah alat untuk menyatukan, sedangkan tujuan yang hendak dicapai adalah rasa percaya diri bangsa.\n\n**Jebakan TWK:** Bedakan corak tiap masa. Orde Lama: percaya diri, anti-imperialisme, NASAKOM. Orde Baru: sentralisme birokratik, nasionalisme militeristik, kepatuhan kepada negara. Reformasi: tantangan teknologi dan globalisasi.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -692,7 +692,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Menanamkan kepatuhan rakyat kepada pemerintah pusat",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "Kepatuhan kepada pemerintah dan pejabat adalah ciri nasionalisme masa Orde Baru yang berorientasi negara (state-oriented), bukan tujuan nasionalisme Soekarno."
+        "rationale": "Kepatuhan kepada pemerintah dan pejabat adalah ciri nasionalisme masa Orde Baru yang berorientasi negara, bukan tujuan nasionalisme Soekarno."
       },
       {
         "optionKey": "D",
@@ -818,9 +818,9 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "category": "TWK",
     "subTopicTag": "drive_nasionalisme_1_no_17",
     "difficulty": 2,
-    "questionText": "Prinsip kesatuan (unity) dalam nasionalisme Indonesia mengintegrasikan keberagaman suku, agama, ras, dan golongan. Namun, masih ada pihak yang memaknai persatuan sebagai keharusan semua kelompok mengikuti budaya mayoritas. Pemahaman yang tepat atas prinsip tersebut adalah …",
+    "questionText": "prinsip kesatuan dalam nasionalisme Indonesia mengintegrasikan keberagaman suku, agama, ras, dan golongan. Namun, masih ada pihak yang memaknai persatuan sebagai keharusan semua kelompok mengikuti budaya mayoritas. Pemahaman yang tepat atas prinsip tersebut adalah …",
     "imageUrl": null,
-    "explanationMarkdown": "**Persatuan tidak sama dengan penyeragaman**\n\n**Konsep Kunci:** Unsur kesatuan (unity) mengintegrasikan hal-hal yang bhineka menjadi satu, tetapi persatuan dan kesatuan tidak boleh disamakan dengan penyeragaman atau keseragaman. Semboyan Bhinneka Tunggal Ika menegaskan hal yang sama: berbeda-beda, tetapi tetap satu.\n\n**Unsur Terkait:** Kesatuan (unity) dan identitas instrumental (Bhinneka Tunggal Ika).\n\n**Pembahasan:** Persatuan Indonesia dibangun dengan saling menghargai, bukan dengan menyamakan. Menyeragamkan justru menimbulkan perasaan tersisih pada kelompok lain dan melemahkan persatuan itu sendiri.\n\n**Jebakan TWK:** Opsi B terdengar realistis karena menyebut mayoritas, tetapi itulah gagasan keliru yang diangkat soal. Perhatikan bahwa stem sudah memuat sikap yang harus dikoreksi.",
+    "explanationMarkdown": "**Persatuan tidak sama dengan penyeragaman**\n\n**Konsep Kunci:** Unsur kesatuan mengintegrasikan hal-hal yang bhineka menjadi satu, tetapi persatuan dan kesatuan tidak boleh disamakan dengan penyeragaman atau keseragaman. Semboyan Bhinneka Tunggal Ika menegaskan hal yang sama: berbeda-beda, tetapi tetap satu.\n\n**Unsur Terkait:** Kesatuan dan identitas instrumental (Bhinneka Tunggal Ika).\n\n**Pembahasan:** Persatuan Indonesia dibangun dengan saling menghargai, bukan dengan menyamakan. Menyeragamkan justru menimbulkan perasaan tersisih pada kelompok lain dan melemahkan persatuan itu sendiri.\n\n**Jebakan TWK:** Opsi B terdengar realistis karena menyebut mayoritas, tetapi itulah gagasan keliru yang diangkat soal. Perhatikan bahwa stem sudah memuat sikap yang harus dikoreksi.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -835,7 +835,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Budaya mayoritas menjadi acuan utama identitas nasional",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "Menjadikan budaya mayoritas sebagai acuan utama adalah penyeragaman oleh kelompok besar. Hal ini bertentangan dengan prinsip kesamaan (equality) dan sila ketiga Pancasila."
+        "rationale": "Menjadikan budaya mayoritas sebagai acuan utama adalah penyeragaman oleh kelompok besar. Hal ini bertentangan dengan prinsip kesamaan dan sila ketiga Pancasila."
       },
       {
         "optionKey": "C",
@@ -1020,7 +1020,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Perkembangan pergerakan nasional dari berdirinya Budi Utomo (1908) yang awalnya berfokus pada kemajuan pendidikan dan budaya di Jawa hingga ikrar Sumpah Pemuda (1928) mencerminkan dinamika penting dalam sejarah nasionalisme Indonesia, yaitu …",
     "imageUrl": null,
-    "explanationMarkdown": "**Dari Budi Utomo menuju Sumpah Pemuda**\n\n**Konsep Kunci:** Budi Utomo berdiri pada 20 Mei 1908, digagas dr. Wahidin Sudirohusodo dan didirikan oleh dr. Sutomo bersama para pelajar. Perjuangannya waktu itu berfokus pada pendidikan dan kebudayaan, dan pada awalnya masih berbasis lingkungan Jawa. Ini adalah ciri periode awal pergerakan, yaitu memperbaiki keadaan sosial budaya. Politik Etis melahirkan golongan terpelajar pribumi yang kemudian mengorganisasi diri. Pada 28 Oktober 1928, pemuda dari berbagai organisasi kedaerahan (Jong Java, Jong Sumatranen Bond, Jong Ambon, dan lainnya) mengikrarkan satu tanah air, satu bangsa, dan satu bahasa. Rentang 1908 sampai 1928 adalah perjalanan dari ikatan kedaerahan dan kultural menuju identitas kebangsaan yang menyatu.\n\n**Unsur Terkait:** Nasionalisme masa pergerakan; pilar kesatuan (unity).\n\n**Pembahasan:** Kata penting soal adalah dinamika, yakni perubahan dari titik awal ke titik akhir. Titik awalnya fokus budaya dan pendidikan yang bersifat kedaerahan, titik akhirnya ikrar satu tanah air, bangsa, dan bahasa. Perubahan itu adalah pematangan kesadaran kebangsaan.\n\n**Jebakan TWK:** Opsi A, C, D, dan E semuanya bernada negatif atau konflik. Dalam soal sejarah pergerakan, perhatikan kecenderungan umum bahwa proses tersebut berjalan ke arah persatuan.",
+    "explanationMarkdown": "**Dari Budi Utomo menuju Sumpah Pemuda**\n\n**Konsep Kunci:** Budi Utomo berdiri pada 20 Mei 1908, digagas dr. Wahidin Sudirohusodo dan didirikan oleh dr. Sutomo bersama para pelajar. Perjuangannya waktu itu berfokus pada pendidikan dan kebudayaan, dan pada awalnya masih berbasis lingkungan Jawa. Ini adalah ciri periode awal pergerakan, yaitu memperbaiki keadaan sosial budaya. Politik Etis melahirkan golongan terpelajar pribumi yang kemudian mengorganisasi diri. Pada 28 Oktober 1928, pemuda dari berbagai organisasi kedaerahan (Jong Java, Jong Sumatranen Bond, Jong Ambon, dan lainnya) mengikrarkan satu tanah air, satu bangsa, dan satu bahasa. Rentang 1908 sampai 1928 adalah perjalanan dari ikatan kedaerahan dan kultural menuju identitas kebangsaan yang menyatu.\n\n**Unsur Terkait:** Nasionalisme masa pergerakan; pilar Kesatuan.\n\n**Pembahasan:** Kata penting soal adalah dinamika, yakni perubahan dari titik awal ke titik akhir. Titik awalnya fokus budaya dan pendidikan yang bersifat kedaerahan, titik akhirnya ikrar satu tanah air, bangsa, dan bahasa. Perubahan itu adalah pematangan kesadaran kebangsaan.\n\n**Jebakan TWK:** Opsi A, C, D, dan E semuanya bernada negatif atau konflik. Dalam soal sejarah pergerakan, perhatikan kecenderungan umum bahwa proses tersebut berjalan ke arah persatuan.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -1120,7 +1120,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Pemanfaatan isu agama dan etnis secara sempit dalam kontestasi politik (politik identitas) kerap memicu ketegangan sosial yang tajam. Fenomena ini mengancam sendi-sendi nasionalisme Indonesia karena …",
     "imageUrl": null,
-    "explanationMarkdown": "**Politik identitas dan nasionalisme**\n\n**Konsep Kunci:** Identitas kebangsaan mempersatukan semua warga lintas suku, agama, dan golongan. Pilar nasionalisme meliputi kesatuan dan kesamaan (equality), yaitu kedudukan yang setara bagi semua warga. Politik identitas yang memakai isu agama dan etnis secara sempit memecah masyarakat ke dalam kelompok-kelompok eksklusif yang saling curiga, sehingga identitas kebangsaan terkikis. Hal ini juga berkaitan dengan primordialisme, yakni mementingkan kelompok sendiri di atas kepentingan bangsa.\n\n**Unsur Terkait:** Primordialisme; pilar kesatuan dan kesamaan.\n\n**Pembahasan:** Soal meminta alasan mengapa politik identitas mengancam nasionalisme. Jawabannya terletak pada hubungan sebab-akibat: ia menyempitkan identitas bersama menjadi identitas kelompok.\n\n**Jebakan TWK:** Opsi A, B, D, dan E berisi hal-hal positif. Soal menanyakan ancaman, jadi opsi yang memuat dampak baik pasti keliru.",
+    "explanationMarkdown": "**Politik identitas dan nasionalisme**\n\n**Konsep Kunci:** Identitas kebangsaan mempersatukan semua warga lintas suku, agama, dan golongan. Pilar nasionalisme meliputi kesatuan dan kesamaan, yaitu kedudukan yang setara bagi semua warga. Politik identitas yang memakai isu agama dan etnis secara sempit memecah masyarakat ke dalam kelompok-kelompok eksklusif yang saling curiga, sehingga identitas kebangsaan terkikis. Hal ini juga berkaitan dengan primordialisme, yakni mementingkan kelompok sendiri di atas kepentingan bangsa.\n\n**Unsur Terkait:** Primordialisme; pilar kesatuan dan kesamaan.\n\n**Pembahasan:** Soal meminta alasan mengapa politik identitas mengancam nasionalisme. Jawabannya terletak pada hubungan sebab-akibat: ia menyempitkan identitas bersama menjadi identitas kelompok.\n\n**Jebakan TWK:** Opsi A, B, D, dan E berisi hal-hal positif. Soal menanyakan ancaman, jadi opsi yang memuat dampak baik pasti keliru.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -1970,7 +1970,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Penguatan institusi demokrasi dan penegakan hukum yang adil serta tidak tebang pilih menjadi pilar krusial dalam mempertahankan nasionalisme modern. Keterkaitan langsung antara penegakan hukum yang berintegritas dengan nasionalisme terletak pada …",
     "imageUrl": null,
-    "explanationMarkdown": "**Penegakan hukum dan nasionalisme**\n\n**Konsep Kunci:** Pasal 27 ayat (1) UUD NRI 1945 menyatakan segala warga negara bersamaan kedudukannya di dalam hukum dan pemerintahan, dan Pasal 28D ayat (1) menjamin perlakuan yang sama di hadapan hukum. Kesamaan (equality) adalah salah satu pilar nasionalisme dan berlawanan dengan politik kolonial yang diskriminatif. Penegakan hukum yang adil dan tidak tebang pilih membuat warga yakin bahwa negara memperlakukan mereka setara, apa pun status atau kekuasaannya. Keyakinan itu memperkuat rasa memiliki terhadap negara.\n\n**Unsur Terkait:** Pilar kesamaan (equality); Pasal 27 ayat (1) dan Pasal 28D ayat (1) UUD NRI 1945; negara hukum.\n\n**Pembahasan:** Hubungan langsungnya adalah keyakinan warga akan keadilan. Warga yang yakin hukum berlaku setara merasa dihargai sebagai bagian bangsa, sehingga ikatan kebangsaan menguat.\n\n**Jebakan TWK:** Opsi B menggunakan kata \"kewibawaan\" untuk membenarkan ketidakadilan. Kewibawaan negara tumbuh dari keadilan, bukan dari kekebalan pejabat. Penutup Terima kasih sudah belajar bersama SAHATU Academy. Grup belajar WhatsApp: link ada di folder paket ini.",
+    "explanationMarkdown": "**Penegakan hukum dan nasionalisme**\n\n**Konsep Kunci:** Pasal 27 ayat (1) UUD NRI 1945 menyatakan segala warga negara bersamaan kedudukannya di dalam hukum dan pemerintahan, dan Pasal 28D ayat (1) menjamin perlakuan yang sama di hadapan hukum. kesamaan adalah salah satu pilar nasionalisme dan berlawanan dengan politik kolonial yang diskriminatif. Penegakan hukum yang adil dan tidak tebang pilih membuat warga yakin bahwa negara memperlakukan mereka setara, apa pun status atau kekuasaannya. Keyakinan itu memperkuat rasa memiliki terhadap negara.\n\n**Unsur Terkait:** Pilar kesamaan; Pasal 27 ayat (1) dan Pasal 28D ayat (1) UUD NRI 1945; negara hukum.\n\n**Pembahasan:** Hubungan langsungnya adalah keyakinan warga akan keadilan. Warga yang yakin hukum berlaku setara merasa dihargai sebagai bagian bangsa, sehingga ikatan kebangsaan menguat.\n\n**Jebakan TWK:** Opsi B menggunakan kata \"kewibawaan\" untuk membenarkan ketidakadilan. Kewibawaan negara tumbuh dari keadilan, bukan dari kekebalan pejabat. Penutup Terima kasih sudah belajar bersama SAHATU Academy. Grup belajar WhatsApp: link ada di folder paket ini.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -2070,7 +2070,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Pada pertengahan 1960-an, Sri Sultan Hamengku Buwono IX melanggar rambu jalan satu arah di Pekalongan. Brigadir Royadin yang menghentikannya sempat ragu setelah tahu siapa yang ia tindak. Sultan justru meminta dibuatkan surat tilang. Tak lama kemudian, Sultan meminta Royadin bertugas di Yogyakarta dan menaikkan pangkatnya satu tingkat. Keputusan Sultan terhadap Royadin paling tepat dimaknai sebagai …",
     "imageUrl": null,
-    "explanationMarkdown": "**Keteladanan Sri Sultan Hamengku Buwono IX**\n\n**Konteks:** Sultan mengakui kesalahannya, meminta ditilang, lalu mengangkat Royadin bertugas di Yogyakarta dengan kenaikan pangkat satu tingkat. Alasannya, Royadin dinilai sebagai polisi yang berani dan tegas.\n\n**Nilai Terkait:** Adil, Tanggung Jawab, dan Berani (pada diri Royadin).\n\n**Pembahasan:** Soal ini memuat dua pelajaran sekaligus. Pelanggar yang berkedudukan tinggi tetap tunduk pada aturan yang sama, dan pemimpin yang berintegritas menghargai bawahan yang tegas, bukan membalas atau membungkamnya.\n\n**Jebakan TWK:** Bedakan penghargaan berbasis kinerja (merit) dengan balas jasa pribadi (nepotisme atau kolusi). Soal nomor 1 dan nomor 2 sama-sama tentang kewenangan atasan terhadap bawahan, tetapi arahnya berlawanan: di nomor 1 kewenangan dipakai untuk menghukum pengkritik, sedangkan di nomor 2 kewenangan dipakai untuk menghargai penegak aturan.",
+    "explanationMarkdown": "**Keteladanan Sri Sultan Hamengku Buwono IX**\n\n**Konteks:** Sultan mengakui kesalahannya, meminta ditilang, lalu mengangkat Royadin bertugas di Yogyakarta dengan kenaikan pangkat satu tingkat. Alasannya, Royadin dinilai sebagai polisi yang berani dan tegas.\n\n**Nilai Terkait:** Adil, Tanggung Jawab, dan Berani (pada diri Royadin).\n\n**Pembahasan:** Soal ini memuat dua pelajaran sekaligus. Pelanggar yang berkedudukan tinggi tetap tunduk pada aturan yang sama, dan pemimpin yang berintegritas menghargai bawahan yang tegas, bukan membalas atau membungkamnya.\n\n**Jebakan TWK:** Bedakan penghargaan berbasis kinerja dan prestasi dengan balas jasa pribadi (nepotisme atau kolusi). Soal nomor 1 dan nomor 2 sama-sama tentang kewenangan atasan terhadap bawahan, tetapi arahnya berlawanan: di nomor 1 kewenangan dipakai untuk menghukum pengkritik, sedangkan di nomor 2 kewenangan dipakai untuk menghargai penegak aturan.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -2078,7 +2078,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Penghargaan pemimpin kepada aparat yang menegakkan aturan tanpa memandang kedudukan",
         "isCorrect": true,
         "scoreWeight": 5,
-        "rationale": "Kenaikan pangkat diberikan karena keberanian dan ketegasan Royadin menegakkan aturan tanpa memandang siapa pelanggarnya. Ini penghargaan berbasis sikap kerja, sekaligus bukti bahwa Sultan tidak merasa kebal hukum (no immunity)."
+        "rationale": "Kenaikan pangkat diberikan karena keberanian dan ketegasan Royadin menegakkan aturan tanpa memandang siapa pelanggarnya. Ini penghargaan berbasis sikap kerja, sekaligus bukti bahwa Sultan tidak merasa kebal hukum."
       },
       {
         "optionKey": "B",
@@ -3089,10 +3089,10 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
       },
       {
         "optionKey": "C",
-        "optionText": "Akuntabilitas penggunaan anggaran tanpa mark-up atau klaim fiktif",
+        "optionText": "Akuntabilitas penggunaan anggaran tanpa penggelembungan biaya atau klaim fiktif",
         "isCorrect": true,
         "scoreWeight": 5,
-        "rationale": "Dana negara hanya digunakan sesuai kebutuhan nyata dan sisanya dipertanggungjawabkan. Itu menjadi dasar akuntabilitas, yaitu tidak melakukan mark-up atau klaim fiktif."
+        "rationale": "Dana negara hanya digunakan sesuai kebutuhan nyata dan sisanya dipertanggungjawabkan. Itu menjadi dasar akuntabilitas, yaitu tidak melakukan penggelembungan harga atau klaim fiktif."
       },
       {
         "optionKey": "D",
@@ -3368,9 +3368,9 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "category": "TWK",
     "subTopicTag": "drive_integritas_2_no_08",
     "difficulty": 2,
-    "questionText": "Dijuluki Mr. Clean saat menjabat Menteri Keuangan, Mar'ie Muhammad menolak tegas pencairan dana taktis di luar pos anggaran resmi dan memperketat pengawasan keuangan negara dari praktik kolusi. Sikap ini relevan bagi pengelola anggaran masa kini karena …",
+    "questionText": "Dijuluki \"Pejabat Bersih\" saat menjabat Menteri Keuangan, Mar'ie Muhammad menolak tegas pencairan dana taktis di luar pos anggaran resmi dan memperketat pengawasan keuangan negara dari praktik kolusi. Sikap ini relevan bagi pengelola anggaran masa kini karena …",
     "imageUrl": null,
-    "explanationMarkdown": "**Disiplin anggaran menutup celah penyalahgunaan wewenang**\n\n**Konteks:** Dana taktis di luar pos anggaran resmi sulit diawasi dan rawan disalahgunakan. Mar'ie Muhammad menolak pencairan dana semacam itu dan memperketat pengawasan keuangan negara dari praktik kolusi, sehingga dijuluki Mr. Clean. Bagi pengelola anggaran masa kini, disiplin pada pos anggaran resmi berarti setiap rupiah dapat dipertanggungjawabkan.\n\n**Nilai Terkait:** Jujur, Disiplin, dan Tanggung Jawab.\n\n**Pembahasan:** Dana di luar pos resmi menghilangkan transparansi. Dengan mengikuti pos anggaran yang ditetapkan, pengelola anggaran bisa diawasi dan dimintai pertanggungjawaban, sehingga peluang kolusi mengecil.\n\n**Jebakan TWK:** Opsi A dan E menyajikan kesan ketat secara berlebihan. Pilih yang menjelaskan hubungan langsung antara disiplin anggaran dan pencegahan penyalahgunaan wewenang.",
+    "explanationMarkdown": "**Disiplin anggaran menutup celah penyalahgunaan wewenang**\n\n**Konteks:** Dana taktis di luar pos anggaran resmi sulit diawasi dan rawan disalahgunakan. Mar'ie Muhammad menolak pencairan dana semacam itu dan memperketat pengawasan keuangan negara dari praktik kolusi, sehingga dikenal sebagai pejabat yang bersih dan antikorupsi. Bagi pengelola anggaran masa kini, disiplin pada pos anggaran resmi berarti setiap rupiah dapat dipertanggungjawabkan.\n\n**Nilai Terkait:** Jujur, Disiplin, dan Tanggung Jawab.\n\n**Pembahasan:** Dana di luar pos resmi menghilangkan transparansi. Dengan mengikuti pos anggaran yang ditetapkan, pengelola anggaran bisa diawasi dan dimintai pertanggungjawaban, sehingga peluang kolusi mengecil.\n\n**Jebakan TWK:** Opsi A dan E menyajikan kesan ketat secara berlebihan. Pilih yang menjelaskan hubungan langsung antara disiplin anggaran dan pencegahan penyalahgunaan wewenang.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -4720,7 +4720,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Setelah melakukan perjalanan dinas selama dua hari ke luar kota, Doni diminta rekan timnya menaikkan angka kwitansi penginapan pada laporan pertanggungjawaban agar sisa uangnya bisa dipakai makan bersama tim. Sikap berintegritas yang harus dipilih Doni adalah ....",
     "imageUrl": null,
-    "explanationMarkdown": "**Manipulasi SPJ perjalanan dinas**\n\n**Konsep Kunci:** Melaporkan pengeluaran sesuai bukti riil (at cost) adalah prinsip dasar akuntabilitas. Menggelembungkan biaya (mark-up), sekecil apa pun dan untuk alasan kebersamaan tim, tetap termasuk korupsi.\n\n**Unsur Terkait:** Akuntabilitas Keuangan & Anti-Korupsi.\n\n**Pembahasan:** Banyak pegawai baru terjebak kalimat 'kan masih di bawah batas maksimal anggaran'. Ingat: batas maksimal bukan berarti wajib dihabiskan dengan cara memalsukan kwitansi!\n\n**Jebakan TWK:** Opsi C ('di bawah batas maksimal pagu') dan E ('dibelikan alat tulis kantor') adalah jebakan pembenaran yang sering dianggap wajar di dunia kerja, padahal tetap salah.",
+    "explanationMarkdown": "**Manipulasi SPJ perjalanan dinas**\n\n**Konsep Kunci:** Melaporkan pengeluaran sesuai bukti pengeluaran riil adalah prinsip dasar akuntabilitas. Menggelembungkan biaya, sekecil apa pun dan untuk alasan kebersamaan tim, tetap termasuk korupsi.\n\n**Unsur Terkait:** Akuntabilitas Keuangan & Anti-Korupsi.\n\n**Pembahasan:** Banyak pegawai baru terjebak kalimat 'kan masih di bawah batas maksimal anggaran'. Ingat: batas maksimal bukan berarti wajib dihabiskan dengan cara memalsukan kwitansi!\n\n**Jebakan TWK:** Opsi C ('di bawah batas maksimal pagu') dan E ('dibelikan alat tulis kantor') adalah jebakan pembenaran yang sering dianggap wajar di dunia kerja, padahal tetap salah.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -4732,7 +4732,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
       },
       {
         "optionKey": "B",
-        "optionText": "Melaporkan biaya penginapan sesuai bukti pembayaran asli dan menolak mark-up kwitansi.",
+        "optionText": "Melaporkan biaya penginapan sesuai bukti pembayaran asli dan menolak penggelembungan kwitansi.",
         "isCorrect": true,
         "scoreWeight": 5,
         "rationale": "Tepat! Kejujuran dan akuntabilitas menuntut laporan sesuai fakta pembayaran asli."
@@ -5118,9 +5118,9 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "category": "TWK",
     "subTopicTag": "drive_bela_negara_1_no_03",
     "difficulty": 2,
-    "questionText": "Tujuan Pembangunan Berkelanjutan (Sustainable Development Goals/SDGs) diposisikan sebagai penyeimbang bagi perkembangan teknologi disruptif dan kecerdasan buatan. Fungsi strategis SDGs dalam kerangka bela negara adalah …",
+    "questionText": "Tujuan Pembangunan Berkelanjutan (TPB) diposisikan sebagai penyeimbang bagi perkembangan teknologi disruptif dan kecerdasan buatan. Fungsi strategis Tujuan Pembangunan Berkelanjutan dalam kerangka bela negara adalah …",
     "imageUrl": null,
-    "explanationMarkdown": "**SDGs sebagai penyeimbang teknologi disruptif**\n\n**Konsep Kunci:** SDGs berfungsi sebagai penyeimbang bagi teknologi disruptif dan kecerdasan buatan yang sangat bergantung pada peralatan impor dan energi listrik. Dengan SDGs, pembangunan di bidang apa pun harus mengutamakan inklusivitas, bukan efisiensi matematis semata. Kesenjangan, misalnya antara investor pertambangan dan perkebunan dengan masyarakat adat atau antara Indonesia Barat dan Timur, dapat semakin dijembatani.\n\n**Unsur Terkait:** SDGs dan Aksi Nasional Bela Negara.\n\n**Pembahasan:** Kata kunci adalah penyeimbang. Teknologi cenderung efisien tetapi bisa meninggalkan sebagian masyarakat. SDGs menyeimbangkannya dengan prinsip inklusivitas.\n\n**Jebakan TWK:** Opsi E tampak modern dan efisien, tetapi justru memperlebar kesenjangan, kebalikan dari fungsi SDGs.",
+    "explanationMarkdown": "**Tujuan Pembangunan Berkelanjutan sebagai penyeimbang teknologi disruptif**\n\n**Konsep Kunci:** Tujuan Pembangunan Berkelanjutan berfungsi sebagai penyeimbang bagi teknologi disruptif dan kecerdasan buatan yang sangat bergantung pada peralatan impor dan energi listrik. Dengan Tujuan Pembangunan Berkelanjutan, pembangunan di bidang apa pun harus mengutamakan inklusivitas, bukan efisiensi matematis semata. Kesenjangan, misalnya antara investor pertambangan dan perkebunan dengan masyarakat adat atau antara Indonesia Barat dan Timur, dapat semakin dijembatani.\n\n**Unsur Terkait:** Tujuan Pembangunan Berkelanjutan dan Aksi Nasional Bela Negara.\n\n**Pembahasan:** Kata kunci adalah penyeimbang. Teknologi cenderung efisien tetapi bisa meninggalkan sebagian masyarakat. Tujuan Pembangunan Berkelanjutan menyeimbangkannya dengan prinsip inklusivitas.\n\n**Jebakan TWK:** Opsi E tampak modern dan efisien, tetapi justru memperlebar kesenjangan, kebalikan dari fungsi Tujuan Pembangunan Berkelanjutan.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -5128,28 +5128,28 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Menghentikan laju otomatisasi industri agar lapangan kerja manual tetap terlindungi",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "SDGs tidak menghentikan otomatisasi. SDGs menyeimbangkan agar manfaat teknologi dirasakan secara merata."
+        "rationale": "Tujuan Pembangunan Berkelanjutan tidak menghentikan otomatisasi. Tujuan Pembangunan Berkelanjutan menyeimbangkan agar manfaat teknologi dirasakan secara merata."
       },
       {
         "optionKey": "B",
         "optionText": "Menjamin pembangunan bersifat inklusif guna menjembatani kesenjangan sosial dan wilayah",
         "isCorrect": true,
         "scoreWeight": 5,
-        "rationale": "SDGs menjamin pembangunan yang inklusif guna menjembatani kesenjangan sosial dan wilayah."
+        "rationale": "Tujuan Pembangunan Berkelanjutan menjamin pembangunan yang inklusif guna menjembatani kesenjangan sosial dan wilayah."
       },
       {
         "optionKey": "C",
         "optionText": "Menggantikan nilai-nilai dasar Pancasila dengan standar pembangunan global Perserikatan Bangsa-Bangsa",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "SDGs tidak menggantikan Pancasila. SDGs justru selaras dengan Aksi Nasional Bela Negara."
+        "rationale": "Tujuan Pembangunan Berkelanjutan tidak menggantikan Pancasila. Tujuan Pembangunan Berkelanjutan justru selaras dengan Aksi Nasional Bela Negara."
       },
       {
         "optionKey": "D",
         "optionText": "Membatasi masuknya investasi teknologi asing ke sektor sumber daya alam dan pertambangan",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "SDGs tidak dimaksudkan membatasi investasi asing."
+        "rationale": "Tujuan Pembangunan Berkelanjutan tidak dimaksudkan membatasi investasi asing."
       },
       {
         "optionKey": "E",
@@ -5968,9 +5968,9 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "category": "TWK",
     "subTopicTag": "drive_bela_negara_1_no_20",
     "difficulty": 2,
-    "questionText": "Lepasnya Pulau Sipadan dan Ligitan berdasarkan prinsip effective occupation (pendudukan efektif) memberikan pelajaran penting bagi strategi menjaga keutuhan wilayah NKRI. Wujud bela negara nonmiliter yang paling strategis untuk mencegah terulangnya kasus serupa adalah …",
+    "questionText": "Lepasnya Pulau Sipadan dan Ligitan berdasarkan prinsip pendudukan efektif memberikan pelajaran penting bagi strategi menjaga keutuhan wilayah NKRI. Wujud bela negara nonmiliter yang paling strategis untuk mencegah terulangnya kasus serupa adalah …",
     "imageUrl": null,
-    "explanationMarkdown": "**Pelajaran Sipadan dan Ligitan**\n\n**Konsep Kunci:** Pada 2002 Mahkamah Internasional memenangkan Malaysia dalam sengketa Pulau Sipadan dan Ligitan dengan dasar effective occupation, yaitu Malaysia dinilai lebih banyak melakukan pengelolaan dan pembangunan nyata di kedua pulau. Pelajarannya, kedaulatan atas suatu wilayah perlu dibuktikan dengan kehadiran dan pengelolaan nyata negara, seperti pemerintahan, pelayanan, infrastruktur, dan aktivitas ekonomi.\n\n**Unsur Terkait:** Kedaulatan wilayah, Wawasan Nusantara, dan bela negara nonmiliter.\n\n**Pembahasan:** Cocokkan solusi dengan sebab kekalahan. Kalah karena kurang pengelolaan efektif, maka solusinya pengelolaan dan pembangunan nyata.\n\n**Jebakan TWK:** Opsi D terdengar sah dan diplomatis, tetapi bersifat reaktif dan tidak menyentuh akar masalah. Untuk soal mencegah, pilih tindakan yang menghilangkan penyebab. Penutup Terima kasih sudah belajar bersama SAHATU Academy. Grup belajar WhatsApp: link ada di folder paket ini.",
+    "explanationMarkdown": "**Pelajaran Sipadan dan Ligitan**\n\n**Konsep Kunci:** Pada 2002 Mahkamah Internasional memenangkan Malaysia dalam sengketa Pulau Sipadan dan Ligitan dengan dasar pendudukan efektif, yaitu Malaysia dinilai lebih banyak melakukan pengelolaan dan pembangunan nyata di kedua pulau. Pelajarannya, kedaulatan atas suatu wilayah perlu dibuktikan dengan kehadiran dan pengelolaan nyata negara, seperti pemerintahan, pelayanan, infrastruktur, dan aktivitas ekonomi.\n\n**Unsur Terkait:** Kedaulatan wilayah, Wawasan Nusantara, dan bela negara nonmiliter.\n\n**Pembahasan:** Cocokkan solusi dengan sebab kekalahan. Kalah karena kurang pengelolaan efektif, maka solusinya pengelolaan dan pembangunan nyata.\n\n**Jebakan TWK:** Opsi D terdengar sah dan diplomatis, tetapi bersifat reaktif dan tidak menyentuh akar masalah. Untuk soal mencegah, pilih tindakan yang menghilangkan penyebab. Penutup Terima kasih sudah belajar bersama SAHATU Academy. Grup belajar WhatsApp: link ada di folder paket ini.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -6006,7 +6006,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Menegaskan kehadiran negara melalui pengelolaan dan pembangunan nyata di wilayah perbatasan",
         "isCorrect": true,
         "scoreWeight": 5,
-        "rationale": "Kehadiran negara melalui pengelolaan dan pembangunan nyata di wilayah perbatasan adalah jawaban langsung atas prinsip effective occupation."
+        "rationale": "Kehadiran negara melalui pengelolaan dan pembangunan nyata di wilayah perbatasan adalah jawaban langsung atas prinsip pendudukan efektif."
       }
     ]
   },
@@ -9020,7 +9020,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Sebuah negara memiliki militer besar dan kekayaan alam melimpah, tetapi langsung goyah ketika harga pangan melonjak. Kasus ini menunjukkan bahwa ketahanan nasional berbeda dari kekuatan nasional karena lebih menekankan ....",
     "imageUrl": null,
-    "explanationMarkdown": "**Ketahanan Nasional: ketahanan vs kekuatan nasional**\n\n**Konsep Kunci:** Konsep Ketahanan Nasional (national resilience) dapat dibedakan dari Kekuatan Nasional (national power). Secara etimologis, ketahanan berasal dari kata 'tahan': tabah, kuat, dapat menguasai diri, gigih, dan tidak mengenal menyerah. Ketahanan bermakna mampu, tahan, dan kuat menghadapi segala tantangan dan ancaman guna menjamin kelangsungan hidup.\n\n**Pembahasan:** Stimulus sengaja mempertemukan dua hal yang tampak berlawanan: sumber daya besar, tetapi mudah goyah. Ini cara soal menguji pembedaan antara punya kekuatan dan punya daya tahan. Istilah penting. Kekuatan nasional: unsur-unsur yang dimiliki negara agar kuat, misalnya militer, ekonomi, dan sumber daya. Ketahanan nasional: kemampuan tetap tegak dan bangkit saat ditekan. Ibaratnya dua orang berbadan besar dan kecil: yang besar belum tentu tahan lapar lebih lama daripada yang kecil. Langkah 1 – Temukan kontras dalam stimulus. Unsur kekuatan: militer besar dan kekayaan alam. Masalahnya: goyah saat harga pangan naik. Jadi yang kurang adalah daya tahan, bukan kekuatan. Langkah 2 – Pisahkan pembeda dari ciri umum. A adalah ciri kekuatan nasional. B, D, dan E benar sebagai bagian konsep ketahanan, tetapi tidak menjelaskan mengapa negara yang kuat bisa goyah. C menjelaskan pembedanya: tahan terhadap tekanan. Langkah 3 – Simpulkan. Ketahanan nasional lebih menekankan daya untuk bertahan dan bangkit ketika ditekan (C).\n\n**Jebakan TWK:** Opsi B diambil dari definisi baku, sehingga terasa paling resmi. Ingat: soal 'berbeda karena' meminta pembeda, bukan sekadar bagian dari definisi.",
+    "explanationMarkdown": "**Ketahanan Nasional: ketahanan vs kekuatan nasional**\n\n**Konsep Kunci:** Konsep Ketahanan Nasional dapat dibedakan dari Kekuatan Nasional. Secara etimologis, ketahanan berasal dari kata 'tahan': tabah, kuat, dapat menguasai diri, gigih, dan tidak mengenal menyerah. Ketahanan bermakna mampu, tahan, dan kuat menghadapi segala tantangan dan ancaman guna menjamin kelangsungan hidup.\n\n**Pembahasan:** Stimulus sengaja mempertemukan dua hal yang tampak berlawanan: sumber daya besar, tetapi mudah goyah. Ini cara soal menguji pembedaan antara punya kekuatan dan punya daya tahan. Istilah penting. Kekuatan nasional: unsur-unsur yang dimiliki negara agar kuat, misalnya militer, ekonomi, dan sumber daya. Ketahanan nasional: kemampuan tetap tegak dan bangkit saat ditekan. Ibaratnya dua orang berbadan besar dan kecil: yang besar belum tentu tahan lapar lebih lama daripada yang kecil. Langkah 1 – Temukan kontras dalam stimulus. Unsur kekuatan: militer besar dan kekayaan alam. Masalahnya: goyah saat harga pangan naik. Jadi yang kurang adalah daya tahan, bukan kekuatan. Langkah 2 – Pisahkan pembeda dari ciri umum. A adalah ciri kekuatan nasional. B, D, dan E benar sebagai bagian konsep ketahanan, tetapi tidak menjelaskan mengapa negara yang kuat bisa goyah. C menjelaskan pembedanya: tahan terhadap tekanan. Langkah 3 – Simpulkan. Ketahanan nasional lebih menekankan daya untuk bertahan dan bangkit ketika ditekan (C).\n\n**Jebakan TWK:** Opsi B diambil dari definisi baku, sehingga terasa paling resmi. Ingat: soal 'berbeda karena' meminta pembeda, bukan sekadar bagian dari definisi.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -10214,7 +10214,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-0000000000cd",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_pancasila_1_no_05",
     "difficulty": 2,
@@ -12064,7 +12064,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-0000000000f2",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_uud_nri_1945_1_no_02",
     "difficulty": 2,
@@ -12214,13 +12214,13 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-0000000000f5",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_uud_nri_1945_1_no_05",
     "difficulty": 2,
     "questionText": "Amandemen keempat menghapus Dewan Pertimbangan Agung sebagai lembaga negara dan menggantinya dengan dewan pertimbangan yang dibentuk Presiden. Perubahan ini dimaksudkan untuk …",
     "imageUrl": null,
-    "explanationMarkdown": "**Penghapusan Dewan Pertimbangan Agung**\n\n**Konsep Kunci:** Perhatikan apa yang berubah: lembaganya, bukan kebutuhan Presiden akan nasihat. Fungsi memberi pertimbangan tetap ada, tetapi tidak lagi memerlukan lembaga tersendiri yang berdiri setara dengan lembaga negara utama. Strukturnya menjadi lebih sederhana.\n\n**Unsur Terkait:** Penataan lembaga negara melalui amandemen UUD 1945.\n\n**Pembahasan:** Pahami arah amandemen: menata ulang lembaga negara dan menegaskan checks and balances. Menghapus lembaga yang tidak lagi perlu berdiri sebagai lembaga tinggi adalah bagian dari penataan itu.\n\n**Jebakan TWK:** Opsi A tampak masuk akal karena dihapus, tetapi yang dihapus adalah lembaganya, bukan fungsi nasihatnya.",
+    "explanationMarkdown": "**Penghapusan Dewan Pertimbangan Agung**\n\n**Konsep Kunci:** Perhatikan apa yang berubah: lembaganya, bukan kebutuhan Presiden akan nasihat. Fungsi memberi pertimbangan tetap ada, tetapi tidak lagi memerlukan lembaga tersendiri yang berdiri setara dengan lembaga negara utama. Strukturnya menjadi lebih sederhana.\n\n**Unsur Terkait:** Penataan lembaga negara melalui amandemen UUD 1945.\n\n**Pembahasan:** Pahami arah amandemen: menata ulang lembaga negara dan menegaskan prinsip saling mengawasi dan mengimbangi. Menghapus lembaga yang tidak lagi perlu berdiri sebagai lembaga tinggi adalah bagian dari penataan itu.\n\n**Jebakan TWK:** Opsi A tampak masuk akal karena dihapus, tetapi yang dihapus adalah lembaganya, bukan fungsi nasihatnya.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -12664,7 +12664,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-0000000000fe",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_uud_nri_1945_1_no_14",
     "difficulty": 2,
@@ -12714,7 +12714,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-0000000000ff",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_uud_nri_1945_1_no_15",
     "difficulty": 2,
@@ -12764,7 +12764,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-000000000100",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_uud_nri_1945_1_no_16",
     "difficulty": 2,
@@ -12814,7 +12814,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "id": "019488a0-d202-7000-8000-000000000101",
     "topicId": "019488a0-0003-7000-8000-000000000014",
     "topicSlug": "twk-checks-and-balances",
-    "topicName": "Checks and Balances",
+    "topicName": "Saling Mengawasi dan Mengimbangi",
     "category": "TWK",
     "subTopicTag": "drive_uud_nri_1945_1_no_17",
     "difficulty": 2,
@@ -12970,7 +12970,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Mengapa UUD menegaskan bahwa Presiden tidak dapat membekukan atau membubarkan DPR?",
     "imageUrl": null,
-    "explanationMarkdown": "**Alasan larangan membubarkan DPR**\n\n**Konsep Kunci:** Lembaga yang diawasi tidak boleh dapat meniadakan lembaga yang mengawasinya. Larangan membubarkan DPR menjaga agar pengawasan terhadap Presiden tetap berjalan.\n\n**Unsur Terkait:** Pasal 7C UUD 1945, checks and balances, dan sistem presidensial.\n\n**Pembahasan:** Dalam soal mengapa, pilih alasan prinsip yang paling mendasar. Di sini prinsipnya keseimbangan dan pengawasan antarlembaga.\n\n**Jebakan TWK:** Opsi B memakai ciri UUD 1945 sebelum amandemen. Opsi E memakai istilah sistem parlementer. Penutup Terima kasih sudah belajar bersama SAHATU Academy. Grup belajar WhatsApp: link ada di folder paket ini.",
+    "explanationMarkdown": "**Alasan larangan membubarkan DPR**\n\n**Konsep Kunci:** Lembaga yang diawasi tidak boleh dapat meniadakan lembaga yang mengawasinya. Larangan membubarkan DPR menjaga agar pengawasan terhadap Presiden tetap berjalan.\n\n**Unsur Terkait:** Pasal 7C UUD 1945, prinsip saling mengawasi dan mengimbangi, dan sistem presidensial.\n\n**Pembahasan:** Dalam soal mengapa, pilih alasan prinsip yang paling mendasar. Di sini prinsipnya keseimbangan dan pengawasan antarlembaga.\n\n**Jebakan TWK:** Opsi B memakai ciri UUD 1945 sebelum amandemen. Opsi E memakai istilah sistem parlementer. Penutup Terima kasih sudah belajar bersama SAHATU Academy. Grup belajar WhatsApp: link ada di folder paket ini.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -15220,7 +15220,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Bung Karno menyatakan dirinya bukanlah pencipta Pancasila, melainkan sekadar penggali nilai-nilai yang telah hidup ratusan tahun dalam kalbu bangsa Indonesia. Makna strategis pernyataan tersebut bagi warga negara saat ini adalah ....",
     "imageUrl": null,
-    "explanationMarkdown": "**Pancasila sebagai kebenaran fundamental**\n\n**Konsep Kunci:** Karena digali dari bumi dan kepribadian bangsa sendiri (kausa materialis), Pancasila bukan ideologi impor yang asing, melainkan perjanjian luhur yang sesuai watak seluruh warga Indonesia.\n\n**Unsur Terkait:** Pancasila sebagai Pandangan Hidup & Kepribadian Bangsa.\n\n**Pembahasan:** Pancasila memadukan kearifan lokal Nusantara dengan cita-cita kemanusiaan modern, sehingga relevan sepanjang zaman bagi seluruh komponen bangsa.\n\n**Jebakan TWK:** Waspadai opsi B yang menganggap nilai kebangsaan otomatis terjaga tanpa usaha sadar (taken for granted).",
+    "explanationMarkdown": "**Pancasila sebagai kebenaran fundamental**\n\n**Konsep Kunci:** Karena digali dari bumi dan kepribadian bangsa sendiri (kausa materialis), Pancasila bukan ideologi impor yang asing, melainkan perjanjian luhur yang sesuai watak seluruh warga Indonesia.\n\n**Unsur Terkait:** Pancasila sebagai Pandangan Hidup & Kepribadian Bangsa.\n\n**Pembahasan:** Pancasila memadukan kearifan lokal Nusantara dengan cita-cita kemanusiaan modern, sehingga relevan sepanjang zaman bagi seluruh komponen bangsa.\n\n**Jebakan TWK:** Waspadai opsi B yang menganggap nilai kebangsaan otomatis terjaga tanpa usaha sadar.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -15318,9 +15318,9 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "category": "TWK",
     "subTopicTag": "drive_4_konsensus_6_no_07",
     "difficulty": 2,
-    "questionText": "Berdasarkan Sila Ketuhanan Yang Maha Esa dan Pasal 29 UUD NRI 1945, hubungan antara agama dan negara di Indonesia menganut prinsip 'toleransi kembar' (twin tolerations). Makna penerapan prinsip tersebut adalah ....",
+    "questionText": "Berdasarkan Sila Ketuhanan Yang Maha Esa dan Pasal 29 UUD NRI 1945, hubungan antara agama dan negara di Indonesia menganut prinsip 'toleransi kembar'. Makna penerapan prinsip tersebut adalah ....",
     "imageUrl": null,
-    "explanationMarkdown": "**Sila 1: negara religius**\n\n**Konsep Kunci:** Indonesia adalah religious nation state—bukan negara sekuler ekstrem (separation/privatization) dan bukan negara agama. Negara dan agama dibedakan (differentiation) namun saling menopang dalam batas otoritas masing-masing.\n\n**Unsur Terkait:** Sila Pertama Pancasila & Pasal 29 UUD NRI 1945.\n\n**Pembahasan:** Dalam konsep public religion Pancasila, agama berperan memperkuat etika sosial, sedangkan negara menjamin ruang aman yang adil bagi seluruh pemeluk agama tanpa egoisme agama.\n\n**Jebakan TWK:** Hati-hati dengan opsi E yang sering dianggap 'netral dan modern', padahal sekularisme ekstrem justru ditolak oleh alam pemikiran Pancasila.",
+    "explanationMarkdown": "**Sila 1: negara religius**\n\n**Konsep Kunci:** Indonesia adalah negara berketuhanan yang menjunjung nilai keagamaan—bukan negara sekuler ekstrem (pemisahan mutlak dan pengurungan agama ke ruang privat) dan bukan negara agama. Negara dan agama dibedakan perannya secara proporsional namun saling menopang dalam batas otoritas masing-masing.\n\n**Unsur Terkait:** Sila Pertama Pancasila & Pasal 29 UUD NRI 1945.\n\n**Pembahasan:** Dalam konsep peran agama sebagai etika publik menurut Pancasila, agama berperan memperkuat etika sosial, sedangkan negara menjamin ruang aman yang adil bagi seluruh pemeluk agama tanpa egoisme agama.\n\n**Jebakan TWK:** Hati-hati dengan opsi E yang sering dianggap 'netral dan modern', padahal sekularisme ekstrem justru ditolak oleh alam pemikiran Pancasila.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -15418,9 +15418,9 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "category": "TWK",
     "subTopicTag": "drive_4_konsensus_6_no_09",
     "difficulty": 2,
-    "questionText": "Untuk menjembatani kesenjangan ekonomi tanpa mematikan semangat berusaha, sistem ekonomi Pancasila mengembangkan konsep 'kompetisi yang kooperatif' (coopetition). Wujud kebijakan yang mencerminkan hal tersebut adalah ....",
+    "questionText": "Untuk menjembatani kesenjangan ekonomi tanpa mematikan semangat berusaha, sistem ekonomi Pancasila mengembangkan konsep 'kompetisi yang kooperatif' (persaingan sehat yang saling bermitra). Wujud kebijakan yang mencerminkan hal tersebut adalah ....",
     "imageUrl": null,
-    "explanationMarkdown": "**Sila 5: kompetisi kooperatif dan Pasal 33**\n\n**Konsep Kunci:** Ekonomi Pancasila (Pasal 33 UUD 1945) disusun sebagai usaha bersama berdasar asas kekeluargaan dan efisiensi berkeadilan—pelaku usaha didorong bersinergi dan bermitra setara, bukan saling mematikan atau dimonopoli.\n\n**Unsur Terkait:** Sila Kelima Pancasila & Pasal 33 UUD NRI 1945.\n\n**Pembahasan:** Ekonomi Pancasila menentang tiga hal: free fight liberalism, etatisme, dan monopoli.\n\n**Jebakan TWK:** Opsi D memakai alasan 'agar efisien' untuk membenarkan monopoli—ingat, Pasal 33 ayat (4) mensyaratkan 'efisiensi berkeadilan', bukan efisiensi monopolistik.",
+    "explanationMarkdown": "**Sila 5: kompetisi kooperatif dan Pasal 33**\n\n**Konsep Kunci:** Ekonomi Pancasila (Pasal 33 UUD 1945) disusun sebagai usaha bersama berdasar asas kekeluargaan dan efisiensi berkeadilan—pelaku usaha didorong bersinergi dan bermitra setara, bukan saling mematikan atau dimonopoli.\n\n**Unsur Terkait:** Sila Kelima Pancasila & Pasal 33 UUD NRI 1945.\n\n**Pembahasan:** Ekonomi Pancasila menentang tiga hal: liberalisme persaingan bebas, etatisme, dan monopoli.\n\n**Jebakan TWK:** Opsi D memakai alasan 'agar efisien' untuk membenarkan monopoli—ingat, Pasal 33 ayat (4) mensyaratkan 'efisiensi berkeadilan', bukan efisiensi monopolistik.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -15435,7 +15435,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Membiarkan perusahaan multinasional bersaing bebas secara langsung melawan pedagang pasar tradisional tanpa regulasi.",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "Persaingan bebas tanpa perlindungan bagi yang lemah adalah free fight liberalism."
+        "rationale": "Persaingan bebas tanpa perlindungan bagi yang lemah adalah liberalisme persaingan bebas."
       },
       {
         "optionKey": "C",
@@ -15470,7 +15470,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
     "difficulty": 2,
     "questionText": "Indonesia menganut paham konstitusionalisme yang menegaskan bahwa negara berdasarkan atas hukum (rechtsstaat), bukan kekuasaan belaka (machtsstaat). Fungsi paling esensial dari konstitusi dalam paham tersebut adalah ....",
     "imageUrl": null,
-    "explanationMarkdown": "**Paham konstitusionalisme**\n\n**Konsep Kunci:** Konstitusionalisme mengemban prinsip 'the limited state' (negara terbatas): kekuasaan resmi dikelilingi hukum agar berubah menjadi wewenang yang terukur dan tidak sewenang-wenang.\n\n**Unsur Terkait:** UUD NRI 1945 & Paham Konstitusionalisme.\n\n**Pembahasan:** Dalam Pasal 1 ayat (2) dan (3) UUD 1945, kedaulatan rakyat dijalankan menurut UUD—artinya kekuasaan rakyat sendiri diikat dan disalurkan melalui batas-batas konstitusi.\n\n**Jebakan TWK:** Opsi E sering mengecoh karena menyebut 'didukung mayoritas parlemen', padahal konstitusionalisme justru membatasi kekuasaan mayoritas agar tidak menjadi tirani.",
+    "explanationMarkdown": "**Paham konstitusionalisme**\n\n**Konsep Kunci:** Konstitusionalisme mengemban prinsip negara dengan kekuasaan terbatas oleh hukum: kekuasaan resmi dikelilingi hukum agar berubah menjadi wewenang yang terukur dan tidak sewenang-wenang.\n\n**Unsur Terkait:** UUD NRI 1945 & Paham Konstitusionalisme.\n\n**Pembahasan:** Dalam Pasal 1 ayat (2) dan (3) UUD 1945, kedaulatan rakyat dijalankan menurut UUD—artinya kekuasaan rakyat sendiri diikat dan disalurkan melalui batas-batas konstitusi.\n\n**Jebakan TWK:** Opsi E sering mengecoh karena menyebut 'didukung mayoritas parlemen', padahal konstitusionalisme justru membatasi kekuasaan mayoritas agar tidak menjadi tirani.",
     "isMiniQuizOnly": false,
     "options": [
       {
@@ -15499,7 +15499,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Memperkuat kewenangan pemerintah pusat agar mampu membubarkan organisasi masyarakat tanpa melalui proses peradilan.",
         "isCorrect": false,
         "scoreWeight": 0,
-        "rationale": "Pembubaran tanpa proses hukum yang adil bertentangan dengan prinsip rule of law."
+        "rationale": "Pembubaran tanpa proses hukum yang adil bertentangan dengan prinsip supremasi hukum."
       },
       {
         "optionKey": "E",
@@ -15828,7 +15828,7 @@ export const TWK_TYPED_DRILLING_QUESTIONS: QuestionRecord[] = [
         "optionText": "Laut di antara pulau-pulau Indonesia berubah menjadi perairan nasional yang menyatukan wilayah daratan sebagai satu negara kepulauan.",
         "isCorrect": true,
         "scoreWeight": 5,
-        "rationale": "Tepat: mengakui konsep negara kepulauan (archipelagic state) sehingga perairan antarpulau berada di bawah kedaulatan penuh Indonesia."
+        "rationale": "Tepat: mengakui konsep negara kepulauan sehingga perairan antarpulau berada di bawah kedaulatan penuh Indonesia."
       },
       {
         "optionKey": "B",

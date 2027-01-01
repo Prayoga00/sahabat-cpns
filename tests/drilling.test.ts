@@ -443,4 +443,36 @@ describe("Drilling Soal TWK, TIU & TKP (10, 20, 30, 40 Menit)", () => {
     );
     expect(subGroups.size).toBeGreaterThan(1);
   });
+
+  it("memastikan seluruh topik, materi, soal, opsi, dan pembahasan TWK menggunakan bahasa Indonesia tanpa istilah Inggris tersisa", () => {
+    const meta = getDrillingCurriculumMeta();
+    const twkMeta = meta.find((m) => m.category === "TWK");
+    expect(twkMeta?.topics.map((t) => t.name)).toContain(
+      "Saling Mengawasi dan Mengimbangi"
+    );
+    expect(twkMeta?.topics.map((t) => t.name)).not.toContain(
+      "Checks and Balances"
+    );
+
+    const twkMaterials = SEED_MATERIALS.filter((m) => m.category === "TWK");
+    const forbiddenTwkEnglish =
+      /\b(checks and balances|checks & balances|judicial review|state-oriented|national resilience|national power|twin tolerations|religious nation state|separation\/privatization|coopetition|free fight liberalism|the limited state|rule of law|archipelagic state|imagined community|negative legislator|right to life|non-derogable|open legal policy|due process of law|no viral, no justice|good jobs|legal standing|fair trial|presumption of innocence|trickle-down|at cost|mark-up|no immunity|core values|vote getter|effective occupation|sustainable development goals|world athletics|athletics integrity unit|mr\. clean|the outlaw|taken for granted|clean & good governance|college tribalism|abuse of power|fourth estate)\b/i;
+
+    for (const mat of twkMaterials) {
+      expect(mat.title).not.toMatch(forbiddenTwkEnglish);
+      expect(mat.summary).not.toMatch(forbiddenTwkEnglish);
+      expect(mat.contentMarkdown).not.toMatch(forbiddenTwkEnglish);
+      expect(mat.cheatsheetMarkdown).not.toMatch(forbiddenTwkEnglish);
+    }
+
+    for (const q of ALL_TWK_DRIVE_QUESTIONS) {
+      expect(q.topicName).not.toMatch(forbiddenTwkEnglish);
+      expect(q.questionText).not.toMatch(forbiddenTwkEnglish);
+      expect(q.explanationMarkdown).not.toMatch(forbiddenTwkEnglish);
+      for (const opt of q.options) {
+        expect(opt.optionText).not.toMatch(forbiddenTwkEnglish);
+        expect(opt.rationale ?? "").not.toMatch(forbiddenTwkEnglish);
+      }
+    }
+  });
 });
